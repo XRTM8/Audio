@@ -45,6 +45,14 @@ object NativeAudioDsp {
         byteLength: Int,
         isFloat: Boolean
     )
+    external fun processDirectBufferChannels(
+        enginePtr: Long,
+        buffer: ByteBuffer,
+        byteOffset: Int,
+        byteLength: Int,
+        isFloat: Boolean,
+        channels: Int
+    )
     external fun getEnginePeakLevels(enginePtr: Long): FloatArray?
     external fun getEnginePeakLevelsInto(enginePtr: Long, outArray: FloatArray): Boolean
 
@@ -53,6 +61,7 @@ object NativeAudioDsp {
     external fun extractArtwork(path: String): ByteArray?
     external fun extractLyrics(path: String): String?
     external fun writeAudioTags(path: String, title: String, artist: String, album: String): Boolean
+    external fun writeAudioTagsFd(fd: Int, title: String, artist: String, album: String): Boolean
 
     // --- 3. In-Memory Intelligent Arabic Fuzzy Search Engine ---
     external fun searchIndexInit(
@@ -74,6 +83,15 @@ object NativeAudioDsp {
         isFloat: Boolean,
         bandCount: Int
     ): FloatArray?
+    external fun computeSpectrumDirectBufferEx(
+        buffer: ByteBuffer,
+        byteOffset: Int,
+        byteLength: Int,
+        isFloat: Boolean,
+        bandCount: Int,
+        sampleRate: Int,
+        channels: Int
+    ): FloatArray?
     external fun computeWaveformPeaks(pcmData: ByteArray, isFloat: Boolean, points: Int): FloatArray?
 
     // --- 5. High-Speed LRC Lyrics Parser & Synchronizer ---
@@ -89,7 +107,8 @@ object NativeAudioDsp {
         val bitrate: Int,
         val sampleRate: Int,
         val format: String,
-        val hasArtwork: Boolean
+        val hasArtwork: Boolean,
+        val replayGainDb: Float = 0f
     )
 
     fun readAudioMetadata(path: String): AudioFileDetails? {
@@ -105,7 +124,8 @@ object NativeAudioDsp {
                 bitrate = obj.optInt("bitrate", 0),
                 sampleRate = obj.optInt("sampleRate", 44100),
                 format = obj.optString("format", "AUDIO"),
-                hasArtwork = obj.optBoolean("hasArtwork", false)
+                hasArtwork = obj.optBoolean("hasArtwork", false),
+                replayGainDb = obj.optDouble("replayGainDb", 0.0).toFloat()
             )
         } catch (_: Throwable) {
             null

@@ -1,9 +1,8 @@
 package com.otium.audio.data.repository
 
+import android.app.RecoverableSecurityException
+import android.content.ContentUris
 import android.content.ContentValues
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -12,26 +11,25 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.provider.MediaStore
-import android.content.ContentUris
 import com.otium.audio.audio.dsp.NativeAudioDsp
 import com.otium.audio.data.local.dao.AudioDao
 import com.otium.audio.data.local.entity.FavoriteEntity
 import com.otium.audio.data.local.entity.HistoryEntity
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.data.local.entity.PlaylistSongCrossRef
+import com.otium.audio.data.local.entity.TrackMetadataEntity
 import com.otium.audio.data.model.AudioFolder
 import com.otium.audio.data.model.Song
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import com.otium.audio.data.model.SortOrder
+import com.otium.audio.playback.PlaybackPersistence
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +37,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 @OptIn(FlowPreview::class)
 class AudioRepositoryImpl(
@@ -52,10 +56,8 @@ class AudioRepositoryImpl(
 
     private val resolver = context.contentResolver
     private val collection: Uri = audioCollection()
+    private val persistence by lazy { PlaybackPersistence(context) }
 
-    // One background thread owns every MediaStore read, so a scan can never compete with
-    // the decoder for CPU or disk. Everything below shares a single observer and a single
-    // query loop; the previous version re-subscribed (and re-scanned) once per derived flow.
     private val observerThread =
         HandlerThread("otium-observer", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
 
@@ -70,6 +72,7 @@ class AudioRepositoryImpl(
     private val songs = MutableStateFlow<List<Song>>(emptyList())
     private val favoriteIds = MutableStateFlow<Set<Long>>(emptySet())
     private val stale = MutableStateFlow(false)
+    private val songDateModifiedMap = HashMap<Long, Long>()
 
     @Volatile private var cachedSongsList: List<Song>? = null
     @Volatile private var cachedSongsMap: Map<Long, Song>? = null
@@ -116,7 +119,6 @@ class AudioRepositoryImpl(
         songs.value = newSongs
         isSearchIndexInitialized = false
 
-        // Defer search index building to 4s after launch to prevent CPU & JNI contention during first fling
         searchIndexJob?.cancel()
         if (NativeAudioDsp.isAvailable && newSongs.isNotEmpty()) {
             searchIndexJob = scope.launch(Dispatchers.Default) {
@@ -125,52 +127,90 @@ class AudioRepositoryImpl(
             }
         }
 
-        // Defer embedded artwork extraction until 5.0s after launch/update,
-        // and throttle file I/O so 120 FPS fling-scrolling remains 100% fluid.
         artExtractionJob?.cancel()
         if (newSongs.isNotEmpty() && NativeAudioDsp.isAvailable) {
             val ctx = context
             artExtractionJob = scope.launch(Dispatchers.IO) {
                 delay(5000L)
-                val embeddedCacheDir = java.io.File(ctx.cacheDir, "embedded_art")
+                val embeddedCacheDir = File(ctx.cacheDir, "embedded_art")
 
-                // Prune orphaned cached artwork files for tracks deleted from device
+                val validIds = newSongs.map { it.id }
+                val validIdSet = validIds.toHashSet()
                 if (embeddedCacheDir.isDirectory) {
-                    val validIds = newSongs.map { it.id }.toHashSet()
                     embeddedCacheDir.listFiles()?.forEach { file ->
                         val id = file.name.removeSuffix(".jpg").toLongOrNull()
-                        if (id != null && id !in validIds) {
+                        if (id != null && id !in validIdSet) {
                             file.delete()
                         }
                     }
                 }
-
-                val missing = newSongs.filter { song ->
-                    song.relativePath.isNotBlank() &&
-                        (song.albumArtUri == Uri.EMPTY || !song.albumArtUri.toString().contains("embedded_art")) &&
-                        !java.io.File(embeddedCacheDir, "${song.id}.jpg").exists()
+                if (validIds.isNotEmpty() && validIds.size <= 900) {
+                    runCatching { audioDao.pruneTrackMetadata(validIds) }
                 }
 
-                if (missing.isEmpty()) return@launch
+                val cachedMeta = runCatching {
+                    audioDao.getAllTrackMetadata().associateBy { it.songId }
+                }.getOrDefault(emptyMap())
+
+                val toScan = newSongs.filter { song ->
+                    if (song.relativePath.isBlank()) return@filter false
+                    val mod = songDateModifiedMap[song.id] ?: 0L
+                    val entry = cachedMeta[song.id]
+                    val cacheFresh = entry != null && entry.dateModified == mod && entry.sampleRate > 0
+                    val artPresent = !entry?.hasEmbeddedArt.let { it == true } ||
+                        File(embeddedCacheDir, "${song.id}.jpg").exists()
+                    !cacheFresh || !artPresent
+                }
+
+                if (toScan.isEmpty()) return@launch
 
                 val newArtworkMap = HashMap<Long, Uri>()
-                val newMetaMap = HashMap<Long, Pair<Int, Int>>()
+                val newMetaMap = HashMap<Long, NativeAudioDsp.AudioFileDetails>()
+                val entitiesToSave = ArrayList<TrackMetadataEntity>(toScan.size.coerceAtMost(50))
+
                 withContext(Dispatchers.IO.limitedParallelism(1)) {
-                    for (song in missing) {
+                    for (song in toScan) {
                         if (!isActive) break
-                        val extracted = NativeAudioDsp.extractEmbeddedArtworkToFile(ctx, song.relativePath, song.id)
-                        if (extracted != null) {
-                            newArtworkMap[song.id] = extracted
-                        }
-                        runCatching {
-                            NativeAudioDsp.readAudioMetadata(song.relativePath)?.let { details ->
-                                if (details.sampleRate > 0 || details.bitrate > 0) {
-                                    newMetaMap[song.id] = details.sampleRate to details.bitrate
-                                }
+                        val details = runCatching {
+                            NativeAudioDsp.readAudioMetadata(song.relativePath)
+                        }.getOrNull()
+
+                        val existing = cachedMeta[song.id]
+                        var hasArt = details?.hasArtwork ?: existing?.hasEmbeddedArt ?: false
+                        if (hasArt && !File(embeddedCacheDir, "${song.id}.jpg").exists()) {
+                            val extracted = NativeAudioDsp.extractEmbeddedArtworkToFile(ctx, song.relativePath, song.id)
+                            if (extracted != null) {
+                                newArtworkMap[song.id] = extracted
+                            } else {
+                                hasArt = false
                             }
                         }
-                        delay(12L) // Gentle yield between tracks to protect disk I/O & UI frame budget
+                        if (details != null) {
+                            newMetaMap[song.id] = details
+                        }
+
+                        entitiesToSave.add(
+                            TrackMetadataEntity(
+                                songId = song.id,
+                                dateModified = songDateModifiedMap[song.id] ?: 0L,
+                                sampleRate = details?.sampleRate ?: existing?.sampleRate ?: song.sampleRate,
+                                bitrate = details?.bitrate ?: existing?.bitrate ?: song.bitrate,
+                                format = details?.format ?: existing?.format ?: "",
+                                hasEmbeddedArt = hasArt,
+                                replayGainDb = details?.replayGainDb ?: existing?.replayGainDb ?: song.replayGainDb,
+                                waveformPeaks = existing?.waveformPeaks ?: ""
+                            )
+                        )
+                        if (entitiesToSave.size >= 40) {
+                            runCatching { audioDao.upsertTrackMetadata(entitiesToSave.toList()) }
+                            entitiesToSave.clear()
+                        }
+                        delay(8L)
                     }
+                }
+
+                if (entitiesToSave.isNotEmpty()) {
+                    runCatching { audioDao.upsertTrackMetadata(entitiesToSave) }
                 }
 
                 if (newArtworkMap.isNotEmpty() || newMetaMap.isNotEmpty()) {
@@ -181,8 +221,9 @@ class AudioRepositoryImpl(
                         if (art != null || meta != null) {
                             s.copy(
                                 albumArtUri = art ?: s.albumArtUri,
-                                sampleRate = meta?.first ?: s.sampleRate,
-                                bitrate = meta?.second ?: s.bitrate
+                                sampleRate = meta?.sampleRate?.takeIf { it > 0 } ?: s.sampleRate,
+                                bitrate = meta?.bitrate?.takeIf { it > 0 } ?: s.bitrate,
+                                replayGainDb = meta?.replayGainDb ?: s.replayGainDb
                             )
                         } else s
                     }
@@ -235,7 +276,6 @@ class AudioRepositoryImpl(
         scope.launch {
             if (isScanning.value) return@launch
             val now = System.currentTimeMillis()
-            // Throttle duplicate refresh if a scan ran within the last 2.5s and songs are already loaded
             if (now - lastScanTimeMs < 2500L && songs.value.isNotEmpty()) return@launch
             isScanning.value = true
             try {
@@ -254,7 +294,7 @@ class AudioRepositoryImpl(
 
     override fun getFavoritesFlow(): Flow<List<Song>> =
         combine(songs, favoriteIds) { list, favorites ->
-            if (favorites.isEmpty()) emptyList<Song>()
+            if (favorites.isEmpty()) emptyList()
             else list.filter { favorites.contains(it.id) }.map { it.copy(isFavorite = true) }
         }
 
@@ -301,45 +341,20 @@ class AudioRepositoryImpl(
     private fun fallbackSearch(list: List<Song>, query: String): List<Song> {
         val normalizedQuery = Song.normalizeForSearchFast(query)
         val queryNoSpaces = normalizedQuery.replace(" ", "")
-        val tokens = ArrayList<String>(4)
-        var start = -1
-        val len = normalizedQuery.length
-        for (i in 0 until len) {
-            val c = normalizedQuery[i]
-            if (c != ' ') {
-                if (start == -1) start = i
-            } else if (start != -1) {
-                tokens.add(normalizedQuery.substring(start, i))
-                start = -1
-            }
-        }
-        if (start != -1) {
-            tokens.add(normalizedQuery.substring(start, len))
-        }
+        val tokens = normalizedQuery.split(' ').filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return list
 
         val result = ArrayList<Song>()
-        val tokenCount = tokens.size
-        for (i in list.indices) {
-            val song = list[i]
+        for (song in list) {
             val target = song.normalizedSearchTarget
             val targetNoSpaces = target.replace(" ", "")
 
-            // Direct match with or without spaces (e.g. "عبدالبديع" matches "عبد البديع")
             if (queryNoSpaces.isNotEmpty() && targetNoSpaces.contains(queryNoSpaces)) {
                 result.add(song)
                 continue
             }
 
-            var matchesAll = true
-            for (t in 0 until tokenCount) {
-                val tok = tokens[t]
-                if (!target.contains(tok) && !targetNoSpaces.contains(tok)) {
-                    matchesAll = false
-                    break
-                }
-            }
-            if (matchesAll) {
+            if (tokens.all { tok -> target.contains(tok) || targetNoSpaces.contains(tok) }) {
                 result.add(song)
             }
         }
@@ -366,13 +381,11 @@ class AudioRepositoryImpl(
 
     override fun getSongsForPlaylistFlow(playlistId: Long): Flow<List<Song>> =
         combine(getAllSongsFlow(), audioDao.getSongIdsForPlaylistFlow(playlistId)) { list, ids ->
-            val byId = list.associateBy { it.id }
+            val byId = getSongsByIdMap(list)
             ids.mapNotNull { byId[it] }
         }
 
     override suspend fun addSongToPlaylist(playlistId: Long, songId: Long) = withContext(io) {
-        // orderIndex used to stay 0, so "ORDER BY orderIndex" was a no-op and playlists
-        // came back in arbitrary order. Append explicitly instead.
         val next = audioDao.getNextOrderIndex(playlistId)
         audioDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId, songId, next))
     }
@@ -391,20 +404,20 @@ class AudioRepositoryImpl(
 
     override fun getRecentlyPlayedFlow(): Flow<List<Song>> =
         combine(getAllSongsFlow(), audioDao.getRecentHistorySongIdsFlow()) { list, ids ->
-            val byId = list.associateBy { it.id }
+            val byId = getSongsByIdMap(list)
             ids.mapNotNull { byId[it] }
         }
 
     override fun getMostPlayedFlow(limit: Int): Flow<List<Song>> =
         combine(getAllSongsFlow(), audioDao.getMostPlayedSongIdsFlow(limit)) { list, ids ->
-            val byId = list.associateBy { it.id }
+            val byId = getSongsByIdMap(list)
             ids.mapNotNull { byId[it] }
         }
 
     override fun getWeeklyRotationFlow(limit: Int): Flow<List<Song>> {
         val weekAgo = System.currentTimeMillis() - (7L * 24 * 60 * 60 * 1000)
         return combine(getAllSongsFlow(), audioDao.getWeeklyRotationSongIdsFlow(weekAgo, limit)) { list, ids ->
-            val byId = list.associateBy { it.id }
+            val byId = getSongsByIdMap(list)
             ids.mapNotNull { byId[it] }
         }
     }
@@ -412,7 +425,7 @@ class AudioRepositoryImpl(
     override fun getForgottenGemsFlow(limit: Int): Flow<List<Song>> {
         val fortyDaysAgo = System.currentTimeMillis() - (40L * 24 * 60 * 60 * 1000)
         return combine(getAllSongsFlow(), audioDao.getForgottenGemsSongIdsFlow(fortyDaysAgo, limit)) { list, ids ->
-            val byId = list.associateBy { it.id }
+            val byId = getSongsByIdMap(list)
             ids.mapNotNull { byId[it] }
         }
     }
@@ -422,125 +435,300 @@ class AudioRepositoryImpl(
         title: String,
         artist: String,
         album: String
-    ): Boolean = withContext(io) {
-        var tagWriteSuccess = false
+    ): TagUpdateResult = withContext(io) {
         val song = songs.value.find { it.id == songId }
-        if (song != null && NativeAudioDsp.isAvailable && song.relativePath.isNotBlank()) {
+        val uri = ContentUris.withAppendedId(collection, songId)
+        var tagWriteSuccess = false
+
+        // 1. Try Scoped Storage ParcelFileDescriptor ("rw") first, then direct path fallback
+        if (NativeAudioDsp.isAvailable) {
             try {
-                tagWriteSuccess = NativeAudioDsp.writeAudioTags(song.relativePath, title, artist, album)
-                NativeAudioDsp.searchIndexAddOrUpdate(songId, title, artist, album)
+                resolver.openFileDescriptor(uri, "rw")?.use { pfd ->
+                    tagWriteSuccess = NativeAudioDsp.writeAudioTagsFd(pfd.fd, title, artist, album)
+                }
+            } catch (sec: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val sender = runCatching {
+                        MediaStore.createWriteRequest(resolver, listOf(uri)).intentSender
+                    }.getOrNull()
+                    if (sender != null) return@withContext TagUpdateResult.NeedsPermission(sender)
+                } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                    return@withContext TagUpdateResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
+                }
             } catch (_: Throwable) {}
+
+            if (!tagWriteSuccess && song != null && song.relativePath.isNotBlank()) {
+                runCatching {
+                    tagWriteSuccess = NativeAudioDsp.writeAudioTags(song.relativePath, title, artist, album)
+                }
+            }
         }
 
+        // 2. Update MediaStore row
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.TITLE, title)
             put(MediaStore.Audio.Media.ARTIST, artist)
             put(MediaStore.Audio.Media.ALBUM, album)
         }
-        val uri = ContentUris.withAppendedId(collection, songId)
-        val updatedInMediaStore = runCatching {
+        val updatedInMediaStore = try {
             resolver.update(uri, values, null, null) > 0
-        }.getOrDefault(false)
+        } catch (sec: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sender = runCatching {
+                    MediaStore.createWriteRequest(resolver, listOf(uri)).intentSender
+                }.getOrNull()
+                if (sender != null) return@withContext TagUpdateResult.NeedsPermission(sender)
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                return@withContext TagUpdateResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
 
         if (updatedInMediaStore || tagWriteSuccess) {
+            runCatching {
+                NativeAudioDsp.searchIndexAddOrUpdate(songId, title, artist, album)
+            }
             val currentList = songs.value
-            val updatedList = currentList.map { s ->
+            songs.value = currentList.map { s ->
                 if (s.id == songId) {
                     s.copy(title = title, artist = artist, album = album)
                 } else s
             }
-            songs.value = updatedList
             refresh()
-            true
+            TagUpdateResult.Success
         } else {
-            false
+            TagUpdateResult.Failed
         }
     }
 
-    override fun getMinDurationSeconds(): Int =
-        com.otium.audio.playback.PlaybackPersistence(context).getMinDurationSeconds()
+    override suspend fun getWaveformPeaks(song: Song, points: Int): FloatArray? = withContext(io) {
+        if (song.id <= 0L) return@withContext null
+        val cached = runCatching { audioDao.getTrackMetadata(song.id) }.getOrNull()
+        if (cached != null && cached.waveformPeaks.isNotBlank()) {
+            val parsed = cached.waveformPeaks.split(',').mapNotNull { it.toFloatOrNull() }
+            if (parsed.size >= 16) return@withContext parsed.toFloatArray()
+        }
+
+        val extracted = WaveformExtractor.extractPeaks(context, song.contentUri, song.durationMs, points)
+            ?: return@withContext null
+
+        val serialized = extracted.joinToString(",") { "%.3f".format(java.util.Locale.US, it) }
+        val updatedEntity = (cached ?: TrackMetadataEntity(
+            songId = song.id,
+            dateModified = songDateModifiedMap[song.id] ?: 0L,
+            sampleRate = song.sampleRate,
+            bitrate = song.bitrate,
+            replayGainDb = song.replayGainDb
+        )).copy(waveformPeaks = serialized)
+        runCatching { audioDao.upsertSingleTrackMetadata(updatedEntity) }
+        extracted
+    }
+
+    override fun getMinDurationSeconds(): Int = persistence.getMinDurationSeconds()
 
     override fun setMinDurationSeconds(seconds: Int) {
-        com.otium.audio.playback.PlaybackPersistence(context).saveMinDurationSeconds(seconds)
+        persistence.saveMinDurationSeconds(seconds)
         refresh()
     }
 
-    override fun isDarkMode(): Boolean =
-        com.otium.audio.playback.PlaybackPersistence(context).isDarkMode()
+    override fun getBlacklistedFolders(): Set<String> = persistence.getBlacklistedFolders()
+
+    override fun setBlacklistedFolders(folders: Set<String>) {
+        persistence.saveBlacklistedFolders(folders)
+        refresh()
+    }
+
+    override fun getSortOrder(): SortOrder = persistence.getSortOrder()
+
+    override fun setSortOrder(order: SortOrder) {
+        persistence.saveSortOrder(order)
+    }
+
+    override fun isDarkMode(): Boolean = persistence.isDarkMode()
 
     override fun setDarkMode(enabled: Boolean) {
-        com.otium.audio.playback.PlaybackPersistence(context).saveDarkMode(enabled)
+        persistence.saveDarkMode(enabled)
+    }
+
+    private fun songToBackupEntry(song: Song?, fallbackId: Long): JSONObject = JSONObject().apply {
+        put("songId", fallbackId)
+        if (song != null) {
+            put("path", song.relativePath)
+            put("fileName", song.relativePath.substringAfterLast('/').substringAfterLast('\\'))
+            put("title", song.title)
+            put("artist", song.artist)
+            put("durationMs", song.durationMs)
+        }
     }
 
     override suspend fun exportBackupJson(): String = withContext(io) {
         val playlists = audioDao.getAllPlaylists()
         val playlistSongs = audioDao.getAllPlaylistSongs()
         val favorites = audioDao.getAllFavoriteIds()
+        val byId = getSongsByIdMap(songs.value)
 
-        val root = org.json.JSONObject()
-        root.put("version", 1)
+        val root = JSONObject()
+        root.put("version", 2)
         root.put("timestamp", System.currentTimeMillis())
 
-        val favArr = org.json.JSONArray()
-        favorites.forEach { favArr.put(it) }
+        val favArr = JSONArray()
+        favorites.forEach { favId -> favArr.put(songToBackupEntry(byId[favId], favId)) }
         root.put("favorites", favArr)
 
-        val plArr = org.json.JSONArray()
+        val plArr = JSONArray()
         for (pl in playlists) {
-            val plObj = org.json.JSONObject()
+            val plObj = JSONObject()
             plObj.put("name", pl.name)
             plObj.put("createdAt", pl.createdAt)
-            val songsArr = org.json.JSONArray()
+            val songsArr = JSONArray()
             playlistSongs.filter { it.playlistId == pl.playlistId }
                 .sortedBy { it.orderIndex }
-                .forEach { songsArr.put(it.songId) }
+                .forEach { ref -> songsArr.put(songToBackupEntry(byId[ref.songId], ref.songId)) }
             plObj.put("songs", songsArr)
             plArr.put(plObj)
         }
         root.put("playlists", plArr)
+
+        val settingsObj = JSONObject().apply {
+            put("minDurationSeconds", persistence.getMinDurationSeconds())
+            put("crossfadeSeconds", persistence.getCrossfadeSeconds())
+            put("isSkipSilenceEnabled", persistence.isSkipSilenceEnabled())
+            put("isHiResFloatEnabled", persistence.isHiResFloatOutputEnabled())
+            put("isLoudnessNormalizationEnabled", persistence.isLoudnessNormalizationEnabled())
+            put("isResumeOnHeadsetConnect", persistence.isResumeOnHeadsetConnectEnabled())
+            put("isDarkMode", persistence.isDarkMode())
+            put("sortOrder", persistence.getSortOrder().name)
+        }
+        root.put("settings", settingsObj)
 
         root.toString(2)
     }
 
     override suspend fun importBackupJson(jsonString: String): Boolean = withContext(io) {
         runCatching {
-            val root = org.json.JSONObject(jsonString)
-            val favArr = root.optJSONArray("favorites")
-            if (favArr != null) {
-                val favList = mutableListOf<com.otium.audio.data.local.entity.FavoriteEntity>()
-                for (i in 0 until favArr.length()) {
-                    favList.add(com.otium.audio.data.local.entity.FavoriteEntity(songId = favArr.getLong(i)))
+            val root = JSONObject(jsonString)
+            val currentSongs = songs.value
+            val byId = getSongsByIdMap(currentSongs)
+            val byPath = currentSongs.filter { it.relativePath.isNotBlank() }
+                .associateBy { it.relativePath.lowercase() }
+            val byFileName = currentSongs.groupBy {
+                it.relativePath.substringAfterLast('/').substringAfterLast('\\').lowercase()
+            }
+            val byTitleNorm = currentSongs.groupBy { Song.normalizeForSearchFast(it.title) }
+
+            fun resolveSongId(entry: Any?): Long? {
+                if (entry is Number) {
+                    val id = entry.toLong()
+                    return if (byId.containsKey(id)) id else null
                 }
-                audioDao.insertFavorites(favList)
+                val obj = entry as? JSONObject ?: return null
+                val rawId = obj.optLong("songId", -1L)
+                val path = obj.optString("path", "")
+                val fileName = obj.optString("fileName", "").lowercase()
+                val title = obj.optString("title", "")
+                val artist = obj.optString("artist", "")
+                val durationMs = obj.optLong("durationMs", 0L)
+
+                if (rawId > 0) {
+                    val direct = byId[rawId]
+                    if (direct != null && (title.isBlank() || direct.title == title)) {
+                        return direct.id
+                    }
+                }
+                if (path.isNotBlank()) {
+                    byPath[path.lowercase()]?.let { return it.id }
+                }
+                if (fileName.isNotBlank()) {
+                    val candidates = byFileName[fileName].orEmpty()
+                    val matched = candidates.firstOrNull { durationMs <= 0L || abs(it.durationMs - durationMs) <= 2500L }
+                    if (matched != null) return matched.id
+                }
+                if (title.isNotBlank()) {
+                    val normTitle = Song.normalizeForSearchFast(title)
+                    val normArtist = Song.normalizeForSearchFast(artist)
+                    val candidates = byTitleNorm[normTitle].orEmpty()
+                    val matched = candidates.firstOrNull { cand ->
+                        val artistOk = normArtist.isBlank() || Song.normalizeForSearchFast(cand.artist) == normArtist
+                        val durOk = durationMs <= 0L || abs(cand.durationMs - durationMs) <= 2500L
+                        artistOk && durOk
+                    }
+                    if (matched != null) return matched.id
+                }
+                return if (rawId > 0 && byId.containsKey(rawId)) rawId else null
             }
 
+            val favArr = root.optJSONArray("favorites")
+            if (favArr != null) {
+                val favList = mutableListOf<FavoriteEntity>()
+                for (i in 0 until favArr.length()) {
+                    val resolved = resolveSongId(favArr.get(i)) ?: continue
+                    favList.add(FavoriteEntity(songId = resolved))
+                }
+                if (favList.isNotEmpty()) audioDao.insertFavorites(favList)
+            }
+
+            val existingPlaylists = audioDao.getAllPlaylists().associateBy { it.name.trim().lowercase() }
             val plArr = root.optJSONArray("playlists")
             if (plArr != null) {
                 for (i in 0 until plArr.length()) {
                     val plObj = plArr.getJSONObject(i)
-                    val name = plObj.getString("name")
+                    val name = plObj.getString("name").trim()
+                    if (name.isBlank()) continue
                     val createdAt = plObj.optLong("createdAt", System.currentTimeMillis())
                     val songsArr = plObj.optJSONArray("songs")
 
-                    val playlistId = audioDao.insertPlaylist(PlaylistEntity(name = name, createdAt = createdAt))
+                    val existing = existingPlaylists[name.lowercase()]
+                    val playlistId = existing?.playlistId
+                        ?: audioDao.insertPlaylist(PlaylistEntity(name = name, createdAt = createdAt))
+
                     if (songsArr != null && playlistId > 0) {
-                        val crossRefs = mutableListOf<com.otium.audio.data.local.entity.PlaylistSongCrossRef>()
+                        var nextOrder = audioDao.getNextOrderIndex(playlistId)
+                        val crossRefs = mutableListOf<PlaylistSongCrossRef>()
                         for (j in 0 until songsArr.length()) {
-                            crossRefs.add(com.otium.audio.data.local.entity.PlaylistSongCrossRef(playlistId = playlistId, songId = songsArr.getLong(j), orderIndex = j))
+                            val resolvedId = resolveSongId(songsArr.get(j)) ?: continue
+                            crossRefs.add(
+                                PlaylistSongCrossRef(
+                                    playlistId = playlistId,
+                                    songId = resolvedId,
+                                    orderIndex = nextOrder++
+                                )
+                            )
                         }
-                        audioDao.insertPlaylistSongs(crossRefs)
+                        if (crossRefs.isNotEmpty()) audioDao.insertPlaylistSongs(crossRefs)
                     }
+                }
+            }
+
+            root.optJSONObject("settings")?.let { s ->
+                if (s.has("minDurationSeconds")) persistence.saveMinDurationSeconds(s.getInt("minDurationSeconds"))
+                if (s.has("crossfadeSeconds")) persistence.saveCrossfadeSeconds(s.getInt("crossfadeSeconds"))
+                if (s.has("isSkipSilenceEnabled")) persistence.saveSkipSilence(s.getBoolean("isSkipSilenceEnabled"))
+                if (s.has("isHiResFloatEnabled")) persistence.saveHiResFloatOutput(s.getBoolean("isHiResFloatEnabled"))
+                if (s.has("isLoudnessNormalizationEnabled")) persistence.saveLoudnessNormalization(s.getBoolean("isLoudnessNormalizationEnabled"))
+                if (s.has("isResumeOnHeadsetConnect")) persistence.saveResumeOnHeadsetConnect(s.getBoolean("isResumeOnHeadsetConnect"))
+                if (s.has("isDarkMode")) persistence.saveDarkMode(s.getBoolean("isDarkMode"))
+                if (s.has("sortOrder")) {
+                    runCatching { SortOrder.valueOf(s.getString("sortOrder")) }
+                        .getOrNull()?.let { persistence.saveSortOrder(it) }
                 }
             }
             true
         }.getOrDefault(false)
     }
 
-    // Keeps identity for unchanged rows. Compose can then skip those items entirely
-    // instead of re-diffing a fully reallocated list on every library change.
     private fun readLibrary(previous: List<Song>): List<Song> {
         val byId = previous.associateBy { it.id }
         val result = ArrayList<Song>(byId.size + 32)
+
+        val cachedMetaMap = runBlocking {
+            runCatching { audioDao.getAllTrackMetadata().associateBy { it.songId } }
+                .getOrDefault(emptyMap())
+        }
+        val blacklisted = persistence.getBlacklistedFolders()
+            .map { it.lowercase().trimEnd('/', '\\') }
+            .filter { it.isNotBlank() }
 
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -551,14 +739,15 @@ class AudioRepositoryImpl(
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.DATE_ADDED
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED
         )
         val minSec = getMinDurationSeconds()
         val effectiveMinMs = if (minSec > 0) minSec * 1000L else MIN_DURATION_MS
         val selection = "${MediaStore.Audio.Media.DURATION} >= ?"
         val args = arrayOf(effectiveMinMs.toString())
 
-        val embeddedCacheDir = java.io.File(context.cacheDir, "embedded_art")
+        val embeddedCacheDir = File(context.cacheDir, "embedded_art")
         val cachedEmbeddedArtIds: Set<Long> = if (embeddedCacheDir.isDirectory) {
             val names = embeddedCacheDir.list()
             if (names != null && names.isNotEmpty()) {
@@ -572,6 +761,8 @@ class AudioRepositoryImpl(
             } else emptySet()
         } else emptySet()
 
+        songDateModifiedMap.clear()
+
         runCatching {
             resolver.query(collection, projection, selection, args, SORT_ORDER)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -583,6 +774,7 @@ class AudioRepositoryImpl(
                 val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 val pathCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 val addedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val modifiedCol = c.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
 
                 val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     runCatching { c.getColumnIndex(MediaStore.Audio.Media.BITRATE) }.getOrDefault(-1)
@@ -593,12 +785,20 @@ class AudioRepositoryImpl(
                     val duration = c.getLong(durationCol)
                     val title = c.getString(titleCol) ?: UNKNOWN_TITLE
 
-                    // Strictly filter out WhatsApp voice notes, PTT clips, and audio blips
                     if (isVoiceNoteOrJunkAudio(path, title, duration)) {
                         continue
                     }
+                    if (blacklisted.isNotEmpty() && path.isNotBlank()) {
+                        val lowerPath = path.lowercase()
+                        if (blacklisted.any { folder -> lowerPath.startsWith("$folder/") || lowerPath.startsWith("$folder\\") }) {
+                            continue
+                        }
+                    }
 
                     val id = c.getLong(idCol)
+                    val dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L
+                    songDateModifiedMap[id] = dateModified
+
                     val artist = c.getString(artistCol)
                         ?.takeUnless { it == UNKNOWN_ARTIST_TAG } ?: UNKNOWN_ARTIST
                     val album = c.getString(albumCol) ?: UNKNOWN_ALBUM
@@ -606,10 +806,17 @@ class AudioRepositoryImpl(
                     val albumId = c.getLong(albumIdCol)
 
                     val verifiedArtUri = when {
-                        id in cachedEmbeddedArtIds -> Uri.fromFile(java.io.File(embeddedCacheDir, "$id.jpg"))
+                        id in cachedEmbeddedArtIds -> Uri.fromFile(File(embeddedCacheDir, "$id.jpg"))
                         albumId > 0 -> ContentUris.withAppendedId(ALBUM_ART_URI, albumId)
                         else -> Uri.EMPTY
                     }
+
+                    val cachedMeta = cachedMetaMap[id]
+                    val rawBitrate = if (bitrateCol >= 0) runCatching { c.getInt(bitrateCol) }.getOrDefault(0) else 0
+                    val effectiveSampleRate = cachedMeta?.sampleRate?.takeIf { it > 0 } ?: 0
+                    val effectiveBitrate = cachedMeta?.bitrate?.takeIf { it > 0 }
+                        ?: if (rawBitrate > 0) rawBitrate else 0
+                    val effectiveReplayGain = cachedMeta?.replayGainDb ?: 0f
 
                     val old = byId[id]
                     val same = old != null &&
@@ -618,9 +825,10 @@ class AudioRepositoryImpl(
                         old.album == album &&
                         old.durationMs == duration &&
                         old.dateAdded == added &&
-                        old.albumArtUri == verifiedArtUri
-
-                    val rawBitrate = if (bitrateCol >= 0) runCatching { c.getInt(bitrateCol) }.getOrDefault(0) else 0
+                        old.albumArtUri == verifiedArtUri &&
+                        old.sampleRate == effectiveSampleRate &&
+                        old.bitrate == effectiveBitrate &&
+                        old.replayGainDb == effectiveReplayGain
 
                     result += (old?.takeIf { same } ?: Song(
                         id = id,
@@ -631,11 +839,12 @@ class AudioRepositoryImpl(
                         contentUri = ContentUris.withAppendedId(collection, id),
                         albumArtUri = verifiedArtUri,
                         size = c.getLong(sizeCol),
-                        relativePath = c.getString(pathCol) ?: "",
+                        relativePath = path,
                         dateAdded = added,
                         isFavorite = old?.isFavorite ?: false,
-                        sampleRate = old?.sampleRate ?: 0,
-                        bitrate = if (rawBitrate > 0) rawBitrate else (old?.bitrate ?: 0)
+                        sampleRate = old?.sampleRate?.takeIf { it > 0 } ?: effectiveSampleRate,
+                        bitrate = old?.bitrate?.takeIf { it > 0 } ?: effectiveBitrate,
+                        replayGainDb = effectiveReplayGain
                     ))
                 }
             }
@@ -667,15 +876,11 @@ class AudioRepositoryImpl(
         val SORT_ORDER = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         val ALBUM_ART_URI: Uri = Uri.parse("content://media/external/audio/albumart")
 
-        fun normalizeArabicForSearch(input: String): String =
-            Song.normalizeForSearchFast(input)
-
         fun isVoiceNoteOrJunkAudio(path: String, title: String, durationMs: Long): Boolean {
             if (path.isEmpty()) return false
             val p = path.lowercase()
             val t = title.lowercase()
 
-            // 1. WhatsApp Voice Notes & PTT folders
             if (p.contains("whatsapp voice notes") ||
                 p.contains("whatsapp business voice notes") ||
                 p.contains(".whatsapp voice notes") ||
@@ -686,13 +891,11 @@ class AudioRepositoryImpl(
                 return true
             }
 
-            // 2. WhatsApp PTT / AUD Push-To-Talk voice notes by filename & folder
             val fileName = if (p.contains('/')) p.substringAfterLast('/') else p
             if (fileName.startsWith("ptt-") || t.startsWith("ptt-")) {
                 return true
             }
 
-            // WhatsApp audio opus/m4a voice notes in WhatsApp folders
             if ((p.contains("whatsapp") || p.contains("com.whatsapp")) &&
                 (fileName.startsWith("aud-") || fileName.startsWith("ptt-")) &&
                 (fileName.endsWith(".opus") || fileName.endsWith(".ogg") || fileName.endsWith(".m4a") || p.contains("voice") || durationMs < 60_000L)
@@ -700,12 +903,10 @@ class AudioRepositoryImpl(
                 return true
             }
 
-            // 3. Telegram Voice Notes (Telegram Audio / Telegram voice memos)
             if (p.contains("telegram") && (p.contains("voice") || fileName.endsWith(".opus") || fileName.endsWith(".oga"))) {
                 return true
             }
 
-            // 4. Voice recorder memos / call recordings / junk system sound recordings
             if (p.contains("/sound_recorder/") ||
                 p.contains("/voicerecorder/") ||
                 p.contains("/call_recordings/") ||
@@ -718,7 +919,6 @@ class AudioRepositoryImpl(
                 return true
             }
 
-            // 5. Extremely short notification/UI blips under 3 seconds
             if (durationMs < 3_000L) {
                 return true
             }

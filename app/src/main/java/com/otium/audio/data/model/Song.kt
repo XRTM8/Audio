@@ -19,7 +19,8 @@ data class Song(
     val dateAdded: Long,
     val isFavorite: Boolean = false,
     val sampleRate: Int = 0,
-    val bitrate: Int = 0
+    val bitrate: Int = 0,
+    val replayGainDb: Float = 0f
 ) {
     val formattedDuration: String = formatDurationFast(durationMs)
     val audioFormatBadge: String = determineAudioBadgeFast(relativePath, contentUri, sampleRate, bitrate)

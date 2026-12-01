@@ -64,4 +64,13 @@ class LrcParserTest {
         assertEquals("repeated chorus line", parsed.lines[0].text)
         assertEquals("repeated chorus line", parsed.lines[1].text)
     }
+
+    @Test
+    fun `parses single digit tenths and colon centiseconds`() {
+        val parsed = LrcParser.parse("[00:12.3]tenths\n[00:15:05]colon")
+        assertTrue(parsed.isSynced)
+        assertEquals(2, parsed.lines.size)
+        assertEquals(12_300L, parsed.lines[0].timeMs)
+        assertEquals(15_050L, parsed.lines[1].timeMs)
+    }
 }

@@ -1,15 +1,19 @@
 package com.otium.audio.playback
 
 import android.app.PendingIntent
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothProfile
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -42,22 +46,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Unhandled coroutine error in PlaybackService", throwable)
     }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + serviceExceptionHandler)
+    private val persistence by lazy { PlaybackPersistence(this) }
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var servicePositionJob: Job? = null
+    private var crossfadeJob: Job? = null
+    private var isRebuildingPlayer = false
 
     private fun savePlaybackSession(sync: Boolean = false) {
         if (!::player.isInitialized) return
         val pos = player.currentPosition.coerceAtLeast(0L)
         val index = player.currentMediaItemIndex
-        val persistence = PlaybackPersistence(this)
         persistence.savePosition(pos, sync = sync)
         if (index >= 0) {
             persistence.saveIndex(index, sync = sync)
@@ -66,13 +73,14 @@ class PlaybackService : MediaSessionService() {
 
     private val headsetReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (isInitialStickyBroadcast) return
             val action = intent?.action ?: return
-            val persistence = PlaybackPersistence(this@PlaybackService)
             if (!persistence.isResumeOnHeadsetConnectEnabled()) return
 
             val shouldResume = when (action) {
                 Intent.ACTION_HEADSET_PLUG -> intent.getIntExtra("state", 0) == 1
-                android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED -> true
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+                    intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED
                 else -> false
             }
 
@@ -98,29 +106,22 @@ class PlaybackService : MediaSessionService() {
         setupNotificationProvider()
 
         runCatching {
-            val filter = android.content.IntentFilter().apply {
-                addAction(Intent.ACTION_HEADSET_PLUG)
-                try {
-                    addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
-                } catch (_: Throwable) {}
+            val filter = android.content.IntentFilter(Intent.ACTION_HEADSET_PLUG).apply {
+                val hasBtPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    ContextCompat.checkSelfPermission(
+                        this@PlaybackService,
+                        android.Manifest.permission.BLUETOOTH_CONNECT
+                    ) == PackageManager.PERMISSION_GRANTED
+                if (hasBtPermission) {
+                    addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                }
             }
-            androidx.core.content.ContextCompat.registerReceiver(
+            ContextCompat.registerReceiver(
                 this,
                 headsetReceiver,
                 filter,
-                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             )
-        }.onFailure {
-            // Fallback for system broadcasts on devices requiring EXPORTED or without Bluetooth permission
-            runCatching {
-                val fallbackFilter = android.content.IntentFilter(Intent.ACTION_HEADSET_PLUG)
-                androidx.core.content.ContextCompat.registerReceiver(
-                    this,
-                    headsetReceiver,
-                    fallbackFilter,
-                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED
-                )
-            }
         }
     }
 
@@ -297,6 +298,8 @@ class PlaybackService : MediaSessionService() {
         savePlaybackSession(sync = true)
         servicePositionJob?.cancel()
         servicePositionJob = null
+        crossfadeJob?.cancel()
+        crossfadeJob = null
         runCatching { unregisterReceiver(headsetReceiver) }
         VisualizerBridge.stopWorker()
         serviceScope.cancel()
@@ -379,12 +382,35 @@ class PlaybackService : MediaSessionService() {
                 consecutiveErrors = 0
                 VisualizerBridge.startWorker(serviceScope)
                 servicePositionJob?.cancel()
-                servicePositionJob = serviceScope.launch {
+                servicePositionJob = serviceScope.launch(Dispatchers.Main) {
+                    var lastSaveMs = android.os.SystemClock.uptimeMillis()
                     while (isActive) {
-                        delay(15_000L) // Persist position periodically without hammering disk every 2.5s
-                        if (::player.isInitialized && player.isPlaying) {
-                            val pos = player.currentPosition.coerceAtLeast(0L)
-                            PlaybackPersistence(this@PlaybackService).savePosition(pos)
+                        val cfSec = persistence.getCrossfadeSeconds()
+                        val delayMs = if (cfSec > 0) 200L else 2000L
+                        delay(delayMs)
+                        if (!::player.isInitialized || !player.isPlaying) continue
+
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastSaveMs >= 15_000L) {
+                            lastSaveMs = now
+                            serviceScope.launch(Dispatchers.IO) {
+                                persistence.savePosition(pos)
+                            }
+                        }
+
+                        if (cfSec > 0 && player.hasNextMediaItem()) {
+                            val dur = player.duration
+                            val cfWindowMs = cfSec * 1000L
+                            if (dur > cfWindowMs * 2 && pos > 0) {
+                                val remaining = dur - pos
+                                if (remaining in 1..cfWindowMs) {
+                                    val vol = (remaining.toFloat() / cfWindowMs.toFloat()).coerceIn(0.12f, 1.0f)
+                                    player.volume = vol
+                                } else if (player.volume < 0.99f && pos > cfWindowMs) {
+                                    player.volume = 1.0f
+                                }
+                            }
                         }
                     }
                 }
@@ -405,26 +431,63 @@ class PlaybackService : MediaSessionService() {
             super.onMediaItemTransition(mediaItem, reason)
             savePlaybackSession(sync = false)
             updateWidgetState()
+            val cfSec = persistence.getCrossfadeSeconds()
+            if (cfSec > 0 && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                crossfadeJob?.cancel()
+                crossfadeJob = serviceScope.launch(Dispatchers.Main) {
+                    val steps = 10
+                    val totalInMs = (cfSec * 500L).coerceIn(400L, 3000L)
+                    val stepDelay = totalInMs / steps
+                    for (i in 1..steps) {
+                        if (!::player.isInitialized) break
+                        player.volume = (0.15f + 0.85f * (i / steps.toFloat())).coerceIn(0f, 1f)
+                        delay(stepDelay)
+                    }
+                    if (::player.isInitialized) player.volume = 1.0f
+                }
+            } else if (::player.isInitialized && player.volume < 1.0f) {
+                player.volume = 1.0f
+            }
             val currentId = player.audioSessionId
             if (currentId > 0 && currentId != C.AUDIO_SESSION_ID_UNSET && currentId != activeAudioSessionId) {
                 openSystemAudioEffectSession(currentId)
             }
         }
 
+        @OptIn(UnstableApi::class)
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             super.onPlayerError(error)
             Log.e(TAG, "playback failed: ${error.errorCodeName}", error)
 
-            // AudioTrack init fallback: If 32-bit float output failed on this device, disable and recover
-            val persistence = PlaybackPersistence(this@PlaybackService)
-            if (persistence.isHiResFloatOutputEnabled() &&
+            // AudioTrack init fallback: rebuild ExoPlayer + AudioSink with 16-bit PCM
+            if (!isRebuildingPlayer &&
+                persistence.isHiResFloatOutputEnabled() &&
                 (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
                  error.errorCodeName.contains("AUDIO_TRACK", ignoreCase = true))
             ) {
-                Log.w(TAG, "Disabling Hi-Res Float output due to AudioTrack initialization failure")
+                isRebuildingPlayer = true
+                Log.w(TAG, "Disabling Hi-Res Float output and rebuilding AudioSink")
                 persistence.saveHiResFloatOutput(false)
-                player.prepare()
-                player.play()
+                val savedItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                val savedIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+                val savedPos = player.currentPosition.coerceAtLeast(0L)
+                val savedRepeat = player.repeatMode
+                val savedShuffle = player.shuffleModeEnabled
+                val savedParams = player.playbackParameters
+
+                closeSystemAudioEffectSession(activeAudioSessionId)
+                player.release()
+                initializePlayer()
+                player.repeatMode = savedRepeat
+                player.shuffleModeEnabled = savedShuffle
+                player.playbackParameters = savedParams
+                if (savedItems.isNotEmpty()) {
+                    player.setMediaItems(savedItems, savedIndex.coerceIn(0, savedItems.lastIndex), savedPos)
+                    player.prepare()
+                    player.play()
+                }
+                mediaSession?.player = player
+                isRebuildingPlayer = false
                 return
             }
 

@@ -4,8 +4,8 @@ pub fn normalize_arabic(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for c in input.chars() {
         match c {
-            // Remove Tashkeel / Harakat, Dagger Alif, Maddah/Hamzas, Tatweel, and Quranic annotations
-            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{0653}'..='\u{0655}' |
+            // Remove Tashkeel / Harakat, Dagger Alif, Tatweel, and Quranic annotations
+            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' |
             '\u{0610}'..='\u{061A}' | '\u{06D6}'..='\u{06ED}' => continue,
             // Normalize Alif forms (آ, أ, إ, ٱ -> ا)
             '\u{0622}' | '\u{0623}' | '\u{0625}' | '\u{0671}' => out.push('ا'),
@@ -278,3 +278,22 @@ macro_rules! lazy_static_search_engine {
     };
 }
 use lazy_static_search_engine;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arabic_fuzzy_and_tashkeel_search() {
+        let mut eng = SearchEngine::new();
+        eng.set_items(vec![
+            SearchItem::new(1, "سورة البقرة", "مشاري العفاسي", "المصحف المرتل"),
+            SearchItem::new(2, "أنسى الدنيا", "فيروز", "ألبوم"),
+        ]);
+
+        assert_eq!(eng.query("البقره العفاسي", 10), vec![1]);
+        assert_eq!(eng.query("انسي", 10), vec![2]);
+        // Typo (fuzzy distance 1)
+        assert_eq!(eng.query("مشلري", 10), vec![1]);
+    }
+}

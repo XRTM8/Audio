@@ -116,18 +116,19 @@ class OtiumAudioProcessor(
         }
 
         // --- Fast Path: High-Performance Rust SIMD DSP Engine ---
-        if (nativeEnginePtr != 0L && channelCount == 2 && output.isDirect) {
+        if (nativeEnginePtr != 0L && output.isDirect) {
             val startPos = inputBuffer.position()
             try {
                 output.put(inputBuffer)
                 output.flip()
                 val isFloat = encoding == C.ENCODING_PCM_FLOAT
-                NativeAudioDsp.processDirectBuffer(
+                NativeAudioDsp.processDirectBufferChannels(
                     enginePtr = nativeEnginePtr,
                     buffer = output,
                     byteOffset = 0,
                     byteLength = remaining,
-                    isFloat = isFloat
+                    isFloat = isFloat,
+                    channels = channelCount
                 )
                 sampleSpectrumIfNeeded(output, isFloat, remaining)
                 return
@@ -299,10 +300,12 @@ class OtiumAudioProcessor(
             (state.isEnabled && state.virtualizerStrength > 0) ||
             reverb.strength > 0 ||
             chorus.strength > 0 ||
-            clarity.strength > 0
+            clarity.strength > 0 ||
+            (state.isEnabled && state.isCrossfeedEnabled)
 
+        val hasCut = state.effectivePreAmpDb < -0.05f || levels.any { it.levelDb < -0.05f }
         limiter.enabled = state.isEnabled && boosting
-        bypass = !state.isEnabled || (!boosting && levels.none { it.levelDb < -0.05f })
+        bypass = !state.isEnabled || (!boosting && !hasCut)
 
         if (nativeEnginePtr != 0L) {
             val presetIdx = when (state.reverbPreset.lowercase()) {
@@ -344,9 +347,9 @@ class OtiumAudioProcessor(
     private fun bytesPerSample(): Int =
         if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
 
-    private fun readSample(buffer: ByteBuffer, index: Int): Float =
+    private fun readSample(buffer: ByteBuffer, @Suppress("UNUSED_PARAMETER") index: Int): Float =
         if (encoding == C.ENCODING_PCM_FLOAT) {
-            Math.max(-1f, Math.min(1f, buffer.float))
+            buffer.float.coerceIn(-1f, 1f)
         } else {
             buffer.short.toFloat() / 32_768f
         }
@@ -414,7 +417,7 @@ class OtiumAudioProcessor(
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastSpectrumTimeMs < 16L) return
         lastSpectrumTimeMs = now
-        VisualizerBridge.postSamples(buffer, isFloat, byteLength, nativeEnginePtr)
+        VisualizerBridge.postSamples(buffer, isFloat, byteLength, nativeEnginePtr, channelCount, sampleRateHz)
     }
 
     companion object {

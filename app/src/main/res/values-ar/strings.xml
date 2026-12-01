@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Otium Audio</string>
     <string name="playback_notification_channel_name">تشغيل صوتيات Otium</string>
+    <string name="welcome_title">أهلاً بك في Otium Audio</string>
     <string name="permission_storage_rationale">يحتاج Otium Audio إلى إذن الوصول للملفات الصوتية لبناء مكتبتك والاستماع بدون إنترنت.</string>
     <string name="grant_permission">منح الإذن</string>
     <string name="no_songs_found">لم يتم العثور على أي مقاطع صوتية على الجهاز</string>
@@ -12,4 +13,13 @@
     <string name="playlist_name">اسم القائمة</string>
     <string name="cancel">إلغاء</string>
     <string name="create">إنشاء</string>
+    <string name="output_device_usb">DAC عبر USB</string>
+    <string name="output_device_bluetooth">بلوتوث</string>
+    <string name="output_device_wired">سماعة سلكية</string>
+    <string name="output_device_speaker">مكبّر الهاتف</string>
+    <string name="widget_default_artist">اضغط للتشغيل</string>
+    <string name="lyrics_loading">جاري البحث عن الكلمات…</string>
+    <string name="lyrics_not_found">لا توجد كلمات لهذا المقطع</string>
+    <string name="lyrics_hint">ضع ملف .lrc في مجلد المقطع أو اتصل بالإنترنت للبحث التلقائي</string>
+    <string name="lyrics_unsynced_badge">كلمات غير متزامنة</string>
 </resources>

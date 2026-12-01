@@ -24,8 +24,8 @@ android {
         applicationId = "com.otium.audio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 104
-        versionName = "6.4.3"
+        versionCode = 105
+        versionName = "6.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -42,24 +42,38 @@ android {
         }
     }
 
-    val distributionKeystore = file("distribution.keystore")
+    val envKeystorePath = System.getenv("OTIUM_KEYSTORE_PATH")
+    val envKeystorePassword = System.getenv("OTIUM_KEYSTORE_PASSWORD")
+    val envKeyAlias = System.getenv("OTIUM_KEY_ALIAS")
+    val envKeyPassword = System.getenv("OTIUM_KEY_PASSWORD")
+    val hasEnvSigning = !envKeystorePath.isNullOrBlank() &&
+        !envKeystorePassword.isNullOrBlank() &&
+        !envKeyAlias.isNullOrBlank() &&
+        !envKeyPassword.isNullOrBlank() &&
+        file(envKeystorePath).exists()
+
     signingConfigs {
-        create("distribution") {
-            storeFile = distributionKeystore
-            storePassword = System.getenv("OTIUM_KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword", "otiummusicrelease")
-            keyAlias = System.getenv("OTIUM_KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias", "otium")
-            keyPassword = System.getenv("OTIUM_KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword", "otiummusicrelease")
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-            enableV4Signing = true
-        }
         if (keystorePropertiesFile.exists()) {
             create("release") {
                 storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        } else if (hasEnvSigning) {
+            create("release") {
+                storeFile = file(envKeystorePath!!)
+                storePassword = envKeystorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
             }
         }
     }
@@ -68,7 +82,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a")
+            include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
         }
     }
@@ -81,16 +95,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("distribution")
+            if (signingConfigs.findByName("release") != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
         debug {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("distribution")
         }
     }
 
@@ -112,9 +123,17 @@ android {
     }
 
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -159,4 +178,5 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.14.2")
 }

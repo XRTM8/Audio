@@ -59,6 +59,7 @@ data class MusicUiState(
     val selectedSongIds: Set<Long> = emptySet(),
     val availableUpdate: com.otium.audio.data.update.UpdateInfo? = null,
     val minDurationSeconds: Int = 0,
+    val blacklistedFolders: Set<String> = emptySet(),
     val isLoudnessNormalizationEnabled: Boolean = false,
     val isDarkMode: Boolean = true
 )

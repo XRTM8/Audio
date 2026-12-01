@@ -6,7 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.util.Size
 import android.widget.RemoteViews
 import com.otium.audio.R
 import com.otium.audio.data.model.Song
@@ -20,17 +24,59 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
         const val ACTION_SKIP_NEXT = "com.otium.audio.ACTION_SKIP_NEXT"
         const val ACTION_SKIP_PREVIOUS = "com.otium.audio.ACTION_SKIP_PREVIOUS"
 
-        private var lastSong: Song? = null
-        private var lastIsPlaying: Boolean = false
+        private const val PREFS_NAME = "otium_widget_state"
+        private const val KEY_TITLE = "title"
+        private const val KEY_ARTIST = "artist"
+        private const val KEY_ART_URI = "art_uri"
+        private const val KEY_PLAYING = "is_playing"
 
         fun updateWidget(context: Context, song: Song?, isPlaying: Boolean) {
-            lastSong = song
-            lastIsPlaying = isPlaying
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (song != null) {
+                prefs.edit()
+                    .putString(KEY_TITLE, song.displayTitle)
+                    .putString(KEY_ARTIST, song.artist)
+                    .putString(KEY_ART_URI, song.albumArtUri.toString())
+                    .putBoolean(KEY_PLAYING, isPlaying)
+                    .apply()
+            } else {
+                prefs.edit().putBoolean(KEY_PLAYING, isPlaying).apply()
+            }
 
+            val title = song?.displayTitle ?: prefs.getString(KEY_TITLE, null)
+            val artist = song?.artist ?: prefs.getString(KEY_ARTIST, null)
+            val artUriStr = song?.albumArtUri?.toString() ?: prefs.getString(KEY_ART_URI, null)
+            val artBitmap = loadSmallArtwork(context, artUriStr)
+
+            renderWidget(context, title, artist, artBitmap, isPlaying)
+        }
+
+        private fun loadSmallArtwork(context: Context, uriString: String?): Bitmap? {
+            if (uriString.isNullOrBlank()) return null
+            val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+            if (uri == Uri.EMPTY) return null
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+                    context.contentResolver.loadThumbnail(uri, Size(160, 160), null)
+                } else {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        BitmapFactory.decodeStream(stream, null, opts)
+                    }
+                }
+            }.getOrNull()
+        }
+
+        private fun renderWidget(
+            context: Context,
+            title: String?,
+            artist: String?,
+            artwork: Bitmap?,
+            isPlaying: Boolean
+        ) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val componentName = ComponentName(context, OtiumAppWidgetProvider::class.java)
             val appWidgetIds = appWidgetManager.getAppWidgetIds(componentName)
-
             if (appWidgetIds.isEmpty()) return
 
             val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -42,44 +88,52 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
             for (widgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_otium_player)
 
-                if (song != null) {
-                    views.setTextViewText(R.id.widget_title, song.title)
-                    views.setTextViewText(R.id.widget_artist, song.artist)
+                if (!title.isNullOrBlank()) {
+                    views.setTextViewText(R.id.widget_title, title)
+                    views.setTextViewText(R.id.widget_artist, artist ?: "")
                 } else {
-                    views.setTextViewText(R.id.widget_title, "Otium Audio")
-                    views.setTextViewText(R.id.widget_artist, "Touch to play")
+                    views.setTextViewText(R.id.widget_title, context.getString(R.string.app_name))
+                    views.setTextViewText(R.id.widget_artist, context.getString(R.string.widget_default_artist))
+                }
+
+                if (artwork != null) {
+                    views.setImageViewBitmap(R.id.widget_album_art, artwork)
+                } else {
+                    views.setImageViewResource(R.id.widget_album_art, R.drawable.ic_launcher_foreground)
                 }
 
                 val playPauseIcon = if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
                 views.setImageViewResource(R.id.widget_btn_play_pause, playPauseIcon)
 
-                // Intent to open Main Activity
                 val mainIntent = Intent(context, MainActivity::class.java).apply {
-                    setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
                 val mainPendingIntent = PendingIntent.getActivity(context, 0, mainIntent, pendingFlags)
                 views.setOnClickPendingIntent(R.id.widget_container, mainPendingIntent)
 
-                // Play / Pause Action
                 val playPauseIntent = Intent(context, OtiumAppWidgetProvider::class.java).apply {
                     action = ACTION_PLAY_PAUSE
                 }
-                val playPausePendingIntent = PendingIntent.getBroadcast(context, 1, playPauseIntent, pendingFlags)
-                views.setOnClickPendingIntent(R.id.widget_btn_play_pause, playPausePendingIntent)
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_play_pause,
+                    PendingIntent.getBroadcast(context, 1, playPauseIntent, pendingFlags)
+                )
 
-                // Skip Next Action
                 val nextIntent = Intent(context, OtiumAppWidgetProvider::class.java).apply {
                     action = ACTION_SKIP_NEXT
                 }
-                val nextPendingIntent = PendingIntent.getBroadcast(context, 2, nextIntent, pendingFlags)
-                views.setOnClickPendingIntent(R.id.widget_btn_next, nextPendingIntent)
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_next,
+                    PendingIntent.getBroadcast(context, 2, nextIntent, pendingFlags)
+                )
 
-                // Skip Previous Action
                 val prevIntent = Intent(context, OtiumAppWidgetProvider::class.java).apply {
                     action = ACTION_SKIP_PREVIOUS
                 }
-                val prevPendingIntent = PendingIntent.getBroadcast(context, 3, prevIntent, pendingFlags)
-                views.setOnClickPendingIntent(R.id.widget_btn_prev, prevPendingIntent)
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_prev,
+                    PendingIntent.getBroadcast(context, 3, prevIntent, pendingFlags)
+                )
 
                 appWidgetManager.updateAppWidget(widgetId, views)
             }
@@ -87,7 +141,12 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        updateWidget(context, lastSong, lastIsPlaying)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val title = prefs.getString(KEY_TITLE, null)
+        val artist = prefs.getString(KEY_ARTIST, null)
+        val artUriStr = prefs.getString(KEY_ART_URI, null)
+        val isPlaying = prefs.getBoolean(KEY_PLAYING, false)
+        renderWidget(context, title, artist, loadSmallArtwork(context, artUriStr), isPlaying)
     }
 
     override fun onReceive(context: Context, intent: Intent) {

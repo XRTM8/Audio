@@ -183,7 +183,9 @@ fun UpdateNotificationBanner(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (isDownloading) return@Button
 
-                        if (!UpdateInstaller.canInstallPackages(context)) {
+                        if (!update.isDirectApk) {
+                            UpdateChecker.openDownload(context, update.releasePageUrl)
+                        } else if (!UpdateInstaller.canInstallPackages(context)) {
                             UpdateInstaller.requestInstallPermission(context)
                             errorMessage = "اسمح بتثبيت الحزم أولاً"
                         } else {
@@ -191,14 +193,18 @@ fun UpdateNotificationBanner(
                                 isDownloading = true
                                 downloadProgress = 0
                                 errorMessage = null
-                                val apk = UpdateInstaller.download(context, update.downloadUrl) { percent ->
+                                val apk = UpdateInstaller.download(
+                                    context = context,
+                                    url = update.downloadUrl,
+                                    expectedSha256 = update.sha256
+                                ) { percent ->
                                     downloadProgress = percent
                                 }
                                 isDownloading = false
                                 if (apk == null) {
-                                    UpdateChecker.openDownload(context, update.downloadUrl)
+                                    errorMessage = "تعذّر التحقق من توقيع التحديث أو سلامته"
                                 } else if (!UpdateInstaller.install(context, apk)) {
-                                    UpdateChecker.openDownload(context, update.downloadUrl)
+                                    errorMessage = "تعذّر فتح مثبّت الحزم"
                                 }
                             }
                         }

@@ -15,7 +15,9 @@ data class UpdateInfo(
     val versionName: String,
     val releaseNotes: String,
     val downloadUrl: String,
-    val releasePageUrl: String
+    val releasePageUrl: String,
+    val sha256: String? = null,
+    val isDirectApk: Boolean = true
 )
 
 object UpdateChecker {
@@ -44,33 +46,61 @@ object UpdateChecker {
                 val htmlUrl = json.optString("html_url", "")
                 val body = json.optString("body", "")
 
-                // Find APK asset
-                // Prefer the APK built for this device, then the universal one.
+                // Find APK asset and optional SHA256SUMS.txt
                 val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
                 var downloadUrl = ""
+                var chosenAssetName = ""
                 var universalUrl = ""
+                var universalName = ""
+                var checksumsUrl = ""
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.getJSONObject(i)
                         val name = asset.optString("name", "")
+                        val assetUrl = asset.optString("browser_download_url", "")
+                        if (!assetUrl.startsWith("https://")) continue
+
+                        if (name.equals("SHA256SUMS.txt", ignoreCase = true)) {
+                            checksumsUrl = assetUrl
+                            continue
+                        }
                         if (!name.endsWith(".apk")) continue
-                        val url = asset.optString("browser_download_url", "")
+
                         when {
-                            abi.isNotEmpty() && name.contains(abi) -> { downloadUrl = url; break }
-                            name.contains("universal") -> universalUrl = url
-                            downloadUrl.isEmpty() -> downloadUrl = url
+                            abi.isNotEmpty() && name.contains(abi) -> {
+                                downloadUrl = assetUrl
+                                chosenAssetName = name
+                            }
+                            name.contains("universal") -> {
+                                universalUrl = assetUrl
+                                universalName = name
+                            }
+                            downloadUrl.isEmpty() -> {
+                                downloadUrl = assetUrl
+                                chosenAssetName = name
+                            }
                         }
                     }
                 }
-                if (downloadUrl.isEmpty()) downloadUrl = universalUrl
+                if (downloadUrl.isEmpty() && universalUrl.isNotEmpty()) {
+                    downloadUrl = universalUrl
+                    chosenAssetName = universalName
+                }
+
+                val expectedSha256 = if (checksumsUrl.isNotEmpty() && chosenAssetName.isNotEmpty()) {
+                    fetchExpectedSha256(checksumsUrl, chosenAssetName)
+                } else null
 
                 if (isNewerVersion(tagName, currentVersion.removePrefix("v").trim())) {
+                    val hasDirectApk = downloadUrl.startsWith("https://") && downloadUrl.endsWith(".apk")
                     return@withContext UpdateInfo(
                         versionName = "v$tagName",
                         releaseNotes = body.take(300),
-                        downloadUrl = downloadUrl.ifEmpty { htmlUrl },
-                        releasePageUrl = htmlUrl
+                        downloadUrl = if (hasDirectApk) downloadUrl else htmlUrl,
+                        releasePageUrl = htmlUrl,
+                        sha256 = expectedSha256,
+                        isDirectApk = hasDirectApk
                     )
                 }
             } else {
@@ -89,9 +119,11 @@ object UpdateChecker {
                         val releaseUrl = "https://github.com/XRTM8/Audio/releases/tag/$tagName"
                         return@withContext UpdateInfo(
                             versionName = if (tagName.startsWith("v")) tagName else "v$tagName",
-                            releaseNotes = "إصدار جديد متوفر على GitHub",
+                            releaseNotes = "",
                             downloadUrl = releaseUrl,
-                            releasePageUrl = releaseUrl
+                            releasePageUrl = releaseUrl,
+                            sha256 = null,
+                            isDirectApk = false
                         )
                     }
                 } finally {
@@ -104,6 +136,31 @@ object UpdateChecker {
             runCatching { connection?.disconnect() }
         }
         null
+    }
+
+    private fun fetchExpectedSha256(checksumsUrl: String, assetName: String): String? {
+        if (!checksumsUrl.startsWith("https://")) return null
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(checksumsUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                setRequestProperty("User-Agent", "Otium-Audio-App")
+            }
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+            val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            text.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { line -> line.endsWith(assetName) }
+                ?.substringBefore(' ')
+                ?.trim()
+                ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' } }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     private fun isNewerVersion(remote: String, current: String): Boolean {

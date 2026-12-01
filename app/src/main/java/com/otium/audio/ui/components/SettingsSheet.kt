@@ -400,7 +400,9 @@ fun SettingsSheet(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
                                         onClick = {
-                                            if (!UpdateInstaller.canInstallPackages(context)) {
+                                            if (!update.isDirectApk) {
+                                                UpdateChecker.openDownload(context, update.releasePageUrl)
+                                            } else if (!UpdateInstaller.canInstallPackages(context)) {
                                                 // Android 8+ requires a per-app grant before we may install.
                                                 UpdateInstaller.requestInstallPermission(context)
                                                 updateProblem = "اسمح للتطبيق بتثبيت الحزم ثم أعد المحاولة"
@@ -409,12 +411,16 @@ fun SettingsSheet(
                                                     isDownloading = true
                                                     downloadProgress = 0
                                                     updateProblem = null
-                                                    val apk = UpdateInstaller.download(context, update.downloadUrl) { percent ->
+                                                    val apk = UpdateInstaller.download(
+                                                        context = context,
+                                                        url = update.downloadUrl,
+                                                        expectedSha256 = update.sha256
+                                                    ) { percent ->
                                                         downloadProgress = percent
                                                     }
                                                     isDownloading = false
                                                     if (apk == null) {
-                                                        updateProblem = "تعذّر التنزيل أو أن الملف غير موقّع بمفتاحك"
+                                                        updateProblem = "تعذّر التنزيل أو التحقق من توقيع التحديث وسلامته"
                                                     } else if (!UpdateInstaller.install(context, apk)) {
                                                         updateProblem = "تعذّر فتح المثبّت"
                                                     }

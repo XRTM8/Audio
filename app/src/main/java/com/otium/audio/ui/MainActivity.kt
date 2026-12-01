@@ -7,8 +7,11 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -22,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,11 +75,30 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
+            val pendingTagWrite by viewModel.pendingTagWrite.collectAsState()
+
+            val tagWriteConsentLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                viewModel.onTagWritePermissionResult(result.resultCode == RESULT_OK)
+            }
+
+            LaunchedEffect(pendingTagWrite) {
+                pendingTagWrite?.let { req ->
+                    runCatching {
+                        tagWriteConsentLauncher.launch(
+                            IntentSenderRequest.Builder(req.intentSender).build()
+                        )
+                    }.onFailure {
+                        viewModel.onTagWritePermissionResult(false)
+                    }
+                }
+            }
 
             OtiumAudioTheme(darkTheme = uiState.isDarkMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = DarkSurface
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background
                 ) {
                     // One colour, taken from whatever is playing. Everything that means
                     // "this is active" reads it, everything else stays neutral.
@@ -343,6 +364,14 @@ class MainActivity : ComponentActivity() {
                             viewModel.clearSelectedFolder()
                         }
 
+                        BackHandler(enabled = uiState.selectedArtist != null && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSelectedArtist()
+                        }
+
+                        BackHandler(enabled = uiState.selectedAlbum != null && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSelectedAlbum()
+                        }
+
                         BackHandler(enabled = uiState.selectedPlaylist != null && !uiState.isNowPlayingExpanded) {
                             viewModel.clearSelectedPlaylist()
                         }
@@ -351,7 +380,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.onSearchQueryChanged("")
                         }
 
-                        // Smooth modal expansion for NowPlayingScreen
+                        // Smooth modal expansion for NowPlayingScreen (do NOT key on currentSong.id so open sheets survive track changes)
                         val currentSong = uiState.playbackState.currentSong
                         AnimatedVisibility(
                             visible = uiState.isNowPlayingExpanded && currentSong != null,
@@ -369,26 +398,25 @@ class MainActivity : ComponentActivity() {
                                     viewModel.setNowPlayingExpanded(false)
                                 }
 
-                                key(currentSong.id) {
-                                    NowPlayingScreen(
-                                        song = currentSong,
-                                        isPlaying = uiState.playbackState.isPlaying,
-                                        positionFlow = viewModel.position,
-                                        durationMs = uiState.playbackState.durationMs,
-                                        repeatMode = uiState.playbackState.repeatMode,
-                                        isShuffleEnabled = uiState.playbackState.isShuffleEnabled,
-                                        playbackSpeed = uiState.playbackState.playbackSpeed,
-                                        equalizerState = uiState.equalizerState,
-                                        queue = if (uiState.playbackState.queue.isNotEmpty()) uiState.playbackState.queue else uiState.songs,
-                                        sleepTimerState = uiState.sleepTimerState,
-                                        playbackActions = playbackActions,
-                                        equalizerActions = equalizerActions,
-                                        queueActions = queueActions,
-                                        sleepTimerActions = sleepTimerActions,
-                                        onCollapse = { viewModel.setNowPlayingExpanded(false) },
-                                        onEditTagClick = { viewModel.openTagEditor(currentSong) }
-                                    )
-                                }
+                                NowPlayingScreen(
+                                    song = currentSong,
+                                    isPlaying = uiState.playbackState.isPlaying,
+                                    positionFlow = viewModel.position,
+                                    waveformPeaksFlow = viewModel.waveformPeaks,
+                                    durationMs = uiState.playbackState.durationMs,
+                                    repeatMode = uiState.playbackState.repeatMode,
+                                    isShuffleEnabled = uiState.playbackState.isShuffleEnabled,
+                                    playbackSpeed = uiState.playbackState.playbackSpeed,
+                                    equalizerState = uiState.equalizerState,
+                                    queue = if (uiState.playbackState.queue.isNotEmpty()) uiState.playbackState.queue else uiState.songs,
+                                    sleepTimerState = uiState.sleepTimerState,
+                                    playbackActions = playbackActions,
+                                    equalizerActions = equalizerActions,
+                                    queueActions = queueActions,
+                                    sleepTimerActions = sleepTimerActions,
+                                    onCollapse = { viewModel.setNowPlayingExpanded(false) },
+                                    onEditTagClick = { viewModel.openTagEditor(currentSong) }
+                                )
                             }
                         }
                     }

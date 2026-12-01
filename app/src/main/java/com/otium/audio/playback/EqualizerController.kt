@@ -3,16 +3,14 @@ package com.otium.audio.playback
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.Virtualizer
 import android.media.AudioManager
 import android.util.Log
-import androidx.media3.common.C
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.flow.asStateFlow
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 @Immutable
@@ -43,6 +41,8 @@ data class EqualizerState(
     val isEnabled: Boolean = true,
     val isBound: Boolean = false,
     val isAutoPreAmpEnabled: Boolean = true,
+    val isLoudnessNormalizationEnabled: Boolean = false,
+    val trackReplayGainDb: Float = 0f,
     val deviceLabel: String = "",
     val preAmpDb: Float = 0f, // -10dB to +10dB Pre-Amp gain
     val bands: List<EqualizerBand> = DEFAULT_10_BANDS,
@@ -66,38 +66,50 @@ data class EqualizerState(
 ) {
     /**
      * Audiophile dynamic headroom calculation (Poweramp reference).
-     * If Auto-Preamp is enabled, lowers pre-amp gain by the maximum positive boost in EQ
-     * or bass-boost to guarantee 0 dBFS ceiling without engaging digital limiter pumping.
+     * Combines user pre-amp, ReplayGain loudness normalization (when enabled),
+     * and Auto-Headroom attenuation to guarantee 0 dBFS ceiling.
      */
     val effectivePreAmpDb: Float
         get() {
-            if (!isEnabled || !isAutoPreAmpEnabled) return preAmpDb
+            val replayGain = if (isLoudnessNormalizationEnabled) {
+                trackReplayGainDb.coerceIn(-18f, 6f)
+            } else {
+                0f
+            }
+            val basePreAmp = preAmpDb + replayGain
+            if (!isEnabled || !isAutoPreAmpEnabled) {
+                return basePreAmp.coerceIn(-24f, 10f)
+            }
             val maxBandGain = bands.maxOfOrNull { it.levelDb } ?: 0f
             val bassDb = (bassBoostStrength / 1000f) * 9.0f
             val maxGain = maxOf(0f, maxBandGain, bassDb)
             return if (maxGain > 0f) {
-                (preAmpDb - maxGain).coerceIn(-20f, 10f)
+                (basePreAmp - maxGain).coerceIn(-24f, 10f)
             } else {
-                preAmpDb
+                basePreAmp.coerceIn(-24f, 10f)
             }
         }
 }
 
+/**
+ * Owns DSP state and per-output-device profiles.
+ * All audio shaping runs inside OtiumAudioProcessor (Rust SIMD DSP), eliminating
+ * double-processing against Android system AudioEffects.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
 class EqualizerController(
     private val context: Context,
     private val store: EqProfileStore = EqProfileStore(context)
 ) {
-
-    private var equalizer: Equalizer? = null
-    private var bassBoost: BassBoost? = null
-    private var virtualizer: Virtualizer? = null
+    private val persistence = PlaybackPersistence(context)
     private var lastAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
 
     private val _state = MutableStateFlow(
-        store.load(OutputDevice.detect(context).key)?.let { saved ->
+        (store.load(OutputDevice.detect(context).key)?.let { saved ->
             EqualizerState(
                 isEnabled = saved.enabled,
                 isAutoPreAmpEnabled = saved.isAutoPreAmp,
+                isLoudnessNormalizationEnabled = persistence.isLoudnessNormalizationEnabled(),
                 preAmpDb = saved.preAmpDb,
                 bassBoostStrength = saved.bassBoost,
                 virtualizerStrength = saved.virtualizer,
@@ -111,14 +123,15 @@ class EqualizerController(
                     band.copy(levelDb = saved.bandLevels.getOrElse(index) { band.levelDb })
                 }
             )
-        } ?: EqualizerState()
+        } ?: EqualizerState(
+            isLoudnessNormalizationEnabled = persistence.isLoudnessNormalizationEnabled()
+        ))
     )
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
 
     private var currentDevice: OutputDevice = OutputDevice.detect(context)
 
     init {
-        // Headphones appearing is a change of curve, not just of volume.
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         manager?.registerAudioDeviceCallback(
             object : AudioDeviceCallback() {
@@ -127,13 +140,13 @@ class EqualizerController(
             },
             null
         )
-        _state.update { it.copy(deviceLabel = currentDevice.label) }
+        _state.update { it.copy(deviceLabel = currentDevice.label(context)) }
     }
 
     private fun reapply() {
         val detected = OutputDevice.detect(context)
         if (detected == currentDevice) {
-            _state.update { it.copy(deviceLabel = detected.label) }
+            _state.update { it.copy(deviceLabel = detected.label(context)) }
             return
         }
         currentDevice = detected
@@ -147,7 +160,7 @@ class EqualizerController(
                 }
             }
             previous.copy(
-                deviceLabel = detected.label,
+                deviceLabel = detected.label(context),
                 bands = bands,
                 preAmpDb = saved?.preAmpDb ?: 0f,
                 isAutoPreAmpEnabled = saved?.isAutoPreAmp ?: true,
@@ -168,61 +181,11 @@ class EqualizerController(
             Log.w("EqualizerController", "Invalid audioSessionId: $audioSessionId")
             return
         }
-
         lastAudioSessionId = audioSessionId
-        release()
-
-        // 1. Hardware BassBoost — attached to the active session for system-level bass drive
-        try {
-            val bb = BassBoost(1000, audioSessionId).apply {
-                enabled = _state.value.isEnabled
-                if (strengthSupported) {
-                    setStrength(_state.value.bassBoostStrength.toShort())
-                }
-            }
-            bassBoost = bb
-            Log.i("EqualizerController", "Hardware BassBoost attached to session $audioSessionId")
-        } catch (e: Exception) {
-            Log.w("EqualizerController", "Hardware BassBoost unavailable: ${e.message}")
-            bassBoost = null
-        }
-
-        // 2. Hardware Virtualizer — 3D spatial acoustic widening
-        try {
-            val virt = Virtualizer(1000, audioSessionId).apply {
-                enabled = _state.value.isEnabled
-                if (strengthSupported) {
-                    setStrength(_state.value.virtualizerStrength.toShort())
-                }
-            }
-            virtualizer = virt
-            Log.i("EqualizerController", "Hardware Virtualizer attached to session $audioSessionId")
-        } catch (e: Exception) {
-            Log.w("EqualizerController", "Hardware Virtualizer unavailable: ${e.message}")
-            virtualizer = null
-        }
-
         _state.update { it.copy(isBound = true) }
     }
 
     fun setEnabled(enabled: Boolean) {
-        if (bassBoost == null && lastAudioSessionId > 0 && lastAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-            bindAudioSession(lastAudioSessionId)
-        }
-
-        try {
-            bassBoost?.enabled = enabled
-            if (enabled && bassBoost?.strengthSupported == true) {
-                bassBoost?.setStrength(_state.value.bassBoostStrength.toShort())
-            }
-            virtualizer?.enabled = enabled
-            if (enabled && virtualizer?.strengthSupported == true) {
-                virtualizer?.setStrength(_state.value.virtualizerStrength.toShort())
-            }
-        } catch (e: Exception) {
-            Log.e("EqualizerController", "Error toggling enabled=$enabled", e)
-        }
-
         _state.update { it.copy(isEnabled = enabled) }
         store.save(currentDevice.key, _state.value, force = true)
     }
@@ -230,6 +193,7 @@ class EqualizerController(
     fun setPreAmpGain(gainDb: Float) {
         val safeGain = gainDb.coerceIn(-10f, 10f)
         _state.update { it.copy(preAmpDb = safeGain) }
+        store.save(currentDevice.key, _state.value)
     }
 
     fun setAutoPreAmp(enabled: Boolean) {
@@ -237,23 +201,19 @@ class EqualizerController(
         store.save(currentDevice.key, _state.value, force = true)
     }
 
-    fun setBandLevel(bandIndex: Short, levelDb: Float) {
-        if (equalizer == null && lastAudioSessionId > 0 && lastAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-            bindAudioSession(lastAudioSessionId)
-        }
+    fun setLoudnessNormalization(enabled: Boolean) {
+        persistence.saveLoudnessNormalization(enabled)
+        _state.update { it.copy(isLoudnessNormalizationEnabled = enabled) }
+    }
 
-        // Auto-enable if user interacts with a band slider
+    fun setTrackReplayGainDb(gainDb: Float) {
+        _state.update { it.copy(trackReplayGainDb = gainDb.coerceIn(-18f, 6f)) }
+    }
+
+    fun setBandLevel(bandIndex: Short, levelDb: Float) {
         if (!_state.value.isEnabled) {
             setEnabled(true)
         }
-
-        try {
-            val mb = (levelDb * 100).toInt().toShort()
-            equalizer?.setBandLevel(bandIndex, mb)
-        } catch (e: Exception) {
-            Log.w("EqualizerController", "Error setting band $bandIndex: ${e.message}")
-        }
-
         _state.update { currentState ->
             val updatedBands = currentState.bands.map { band ->
                 if (band.bandIndex == bandIndex) band.copy(levelDb = levelDb) else band
@@ -265,70 +225,27 @@ class EqualizerController(
 
     fun setBassBoost(strength: Int) {
         val safeStrength = strength.coerceIn(0, 1000)
-
-        if (bassBoost == null && lastAudioSessionId > 0 && lastAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-            bindAudioSession(lastAudioSessionId)
-        }
-
         if (safeStrength > 0 && !_state.value.isEnabled) {
             setEnabled(true)
         }
-
-        try {
-            bassBoost?.let {
-                if (it.strengthSupported) {
-                    it.setStrength(safeStrength.toShort())
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("EqualizerController", "Error setting bass boost: ${e.message}")
-        }
-
         _state.update { it.copy(bassBoostStrength = safeStrength) }
         store.save(currentDevice.key, _state.value)
     }
 
     fun setVirtualizer(strength: Int) {
         val safeStrength = strength.coerceIn(0, 1000)
-
-        if (virtualizer == null && lastAudioSessionId > 0 && lastAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-            bindAudioSession(lastAudioSessionId)
-        }
-
         if (safeStrength > 0 && !_state.value.isEnabled) {
             setEnabled(true)
         }
-
-        try {
-            virtualizer?.let {
-                if (it.strengthSupported) {
-                    it.setStrength(safeStrength.toShort())
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("EqualizerController", "Error setting virtualizer: ${e.message}")
-        }
-
         _state.update { it.copy(virtualizerStrength = safeStrength) }
         store.save(currentDevice.key, _state.value)
     }
 
     fun applyPreset(presetName: String) {
-        if (bassBoost == null && lastAudioSessionId > 0 && lastAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-            bindAudioSession(lastAudioSessionId)
-        }
-
-        // Auto-enable when applying any preset for instant auditory feedback
         if (!_state.value.isEnabled) {
             setEnabled(true)
         }
-
         val bands = _state.value.bands
-
-        // Reference 10-band target curves
-        // Deliberately gentle. Anything past four decibels stops being a tone control and
-        // starts being distortion, and the "headphone target" curves that used to live here
-        // were fiction without a measured impulse response behind them.
         val target10Levels = when (presetName) {
             "Flat" -> listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
             "Warm" -> listOf(2.5f, 2.0f, 1.0f, 0.0f, -0.5f, -0.5f, 0.0f, 0.5f, 1.0f, 1.5f)
@@ -340,24 +257,12 @@ class EqualizerController(
         }
 
         val updatedBands = bands.mapIndexed { index, band ->
-            // Map 10-band target to whatever number of bands the hardware has
             val level = if (bands.size == 10) {
                 target10Levels.getOrElse(index) { 0f }
             } else {
-                // Interpolate from 10-band curve
                 val ratio = if (bands.size > 1) index.toFloat() / (bands.size - 1) else 0f
                 val targetIndex = (ratio * (target10Levels.size - 1)).toInt()
                 target10Levels.getOrElse(targetIndex) { 0f }
-            }
-
-            val safeMb = (level * 100).toInt().coerceIn(
-                (band.minDb * 100).toInt(),
-                (band.maxDb * 100).toInt()
-            ).toShort()
-            try {
-                equalizer?.setBandLevel(band.bandIndex, safeMb)
-            } catch (e: Exception) {
-                Log.w("EqualizerController", "Error setting preset band ${band.bandIndex}: ${e.message}")
             }
             band.copy(levelDb = level)
         }
@@ -379,7 +284,7 @@ class EqualizerController(
 
     fun setReverbPreset(preset: String) {
         _state.update { it.copy(reverbPreset = preset) }
-        store.save(currentDevice.key, _state.value)
+        store.save(currentDevice.key, _state.value, force = true)
     }
 
     fun setChorus(strength: Int) {
@@ -396,22 +301,10 @@ class EqualizerController(
 
     fun setCrossfeed(enabled: Boolean) {
         _state.update { it.copy(isCrossfeedEnabled = enabled) }
-        store.save(currentDevice.key, _state.value)
+        store.save(currentDevice.key, _state.value, force = true)
     }
 
     fun release() {
         _state.update { it.copy(isBound = false) }
-        try {
-            equalizer?.release()
-        } catch (_: Exception) {}
-        try {
-            bassBoost?.release()
-        } catch (_: Exception) {}
-        try {
-            virtualizer?.release()
-        } catch (_: Exception) {}
-        equalizer = null
-        bassBoost = null
-        virtualizer = null
     }
 }

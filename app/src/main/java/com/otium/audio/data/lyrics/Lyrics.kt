@@ -16,9 +16,10 @@ data class TrackLyrics(
 ) {
     fun findActiveIndex(currentPositionMs: Long): Int {
         if (lines.isEmpty()) return -1
-        if (NativeAudioDsp.isAvailable && timestamps.isNotEmpty()) {
-            val idx = NativeAudioDsp.findActiveLrcLine(timestamps, currentPositionMs)
-            if (idx >= 0 && idx < lines.size) return idx
+        if (timestamps.isNotEmpty()) {
+            if (currentPositionMs < timestamps[0]) return 0
+            val idx = timestamps.binarySearch(currentPositionMs)
+            return if (idx >= 0) idx else (-idx - 2).coerceIn(0, lines.lastIndex)
         }
         for (i in lines.indices.reversed()) {
             if (currentPositionMs >= lines[i].timeMs) {
@@ -43,7 +44,7 @@ data class TrackLyrics(
 }
 
 object LrcParser {
-    private val TIMESTAMP_PATTERN = Pattern.compile("""\[(\d{1,2}):(\d{2})[.:](\d{2,3})]""")
+    private val TIMESTAMP_PATTERN = Pattern.compile("""\[(\d{1,3}):(\d{2})[.:](\d{1,3})]""")
     private val OFFSET_PATTERN = Pattern.compile("""\[offset:\s*([+-]?\d+)]""", Pattern.CASE_INSENSITIVE)
 
     fun parse(lrcContent: String): TrackLyrics {
@@ -108,10 +109,10 @@ object LrcParser {
                 val minutes = matcher.group(1)?.toLongOrNull() ?: 0L
                 val seconds = matcher.group(2)?.toLongOrNull() ?: 0L
                 val msPart = matcher.group(3) ?: "00"
-                val millis = if (msPart.length == 2) {
-                    (msPart.toLongOrNull() ?: 0L) * 10
-                } else {
-                    msPart.toLongOrNull() ?: 0L
+                val millis = when (msPart.length) {
+                    1 -> (msPart.toLongOrNull() ?: 0L) * 100
+                    2 -> (msPart.toLongOrNull() ?: 0L) * 10
+                    else -> (msPart.take(3).toLongOrNull() ?: 0L)
                 }
                 val timeMs = (minutes * 60 + seconds) * 1000 + millis + offsetMs
                 timestampsInLine.add(timeMs.coerceAtLeast(0L))

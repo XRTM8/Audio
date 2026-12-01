@@ -1,41 +1,51 @@
 use std::f32::consts::PI;
 
 /// Computes logarithmic frequency spectrum magnitudes across N bands (e.g. 16 or 32 bands)
-/// from a window of interleaved or mono float samples.
+/// from a mono or downmixed window of float samples using a Hann window.
 pub fn compute_spectrum(samples: &[f32], band_count: usize) -> Vec<f32> {
+    compute_spectrum_with_rate(samples, band_count, 44_100.0)
+}
+
+pub fn compute_spectrum_with_rate(samples: &[f32], band_count: usize, sample_rate_hz: f32) -> Vec<f32> {
     if samples.is_empty() || band_count == 0 {
         return vec![0.0; band_count];
     }
 
     let n = samples.len().min(1024);
+    if n < 32 {
+        return vec![0.0; band_count];
+    }
+
+    let sr = sample_rate_hz.max(8_000.0);
+    let min_freq = 40.0f32;
+    let max_freq = 16_000.0f32.min(sr * 0.45);
     let mut magnitudes = vec![0.0f32; band_count];
 
-    // Compute DFT energy across logarithmic frequency centers
-    // Center frequencies from ~40 Hz to ~16,000 Hz
-    let min_freq = 40.0f32;
-    let max_freq = 16000.0f32;
-    let sample_rate = 44100.0f32;
+    // Apply Hann window to avoid spectral leakage across adjacent bands
+    let mut windowed = [0.0f32; 1024];
+    let denom = (n - 1).max(1) as f32;
+    for i in 0..n {
+        let hann = 0.5 * (1.0 - (2.0 * PI * i as f32 / denom).cos());
+        windowed[i] = samples[i] * hann;
+    }
 
     for band in 0..band_count {
-        // Logarithmic distribution
         let t = band as f32 / (band_count as f32 - 1.0).max(1.0);
         let center_freq = min_freq * (max_freq / min_freq).powf(t);
-        let omega = 2.0 * PI * center_freq / sample_rate;
+        let omega = 2.0 * PI * center_freq / sr;
 
-        // Goertzel single-bin DFT calculation for high-efficiency resonance
         let coeff = 2.0 * omega.cos();
         let mut s_prev = 0.0f32;
         let mut s_prev2 = 0.0f32;
 
-        for &sample in &samples[..n] {
-            // Hann windowing
+        for &sample in &windowed[..n] {
             let s = sample + coeff * s_prev - s_prev2;
             s_prev2 = s_prev;
             s_prev = s;
         }
 
         let power = s_prev * s_prev + s_prev2 * s_prev2 - coeff * s_prev * s_prev2;
-        let mag = (power.max(0.0).sqrt() / (n as f32)).min(1.0);
+        let mag = (power.max(0.0).sqrt() / (n as f32 * 0.5)).min(1.0);
         magnitudes[band] = (mag * 2.5).clamp(0.0, 1.0);
     }
 
@@ -43,71 +53,54 @@ pub fn compute_spectrum(samples: &[f32], band_count: usize) -> Vec<f32> {
 }
 
 /// Computes logarithmic spectrum magnitudes directly from raw PCM buffer pointer
-/// with ZERO intermediate heap allocations or copies.
+/// while downmixing interleaved channels properly and applying a Hann window.
 pub fn compute_spectrum_direct(
     buffer_ptr: *const u8,
     byte_offset: usize,
     byte_length: usize,
     is_float: bool,
     band_count: usize,
+    sample_rate_hz: f32,
+    channels: usize,
 ) -> Vec<f32> {
     if buffer_ptr.is_null() || byte_length == 0 || band_count == 0 {
         return vec![0.0; band_count];
     }
 
-    let min_freq = 40.0f32;
-    let max_freq = 16000.0f32;
-    let sample_rate = 44100.0f32;
-    let mut magnitudes = vec![0.0f32; band_count];
-
-    let n = if is_float {
-        (byte_length / 4).min(512)
-    } else {
-        (byte_length / 2).min(512)
-    };
+    let ch = channels.max(1);
+    let bytes_per_sample = if is_float { 4 } else { 2 };
+    let total_frames = byte_length / (bytes_per_sample * ch);
+    let n = total_frames.min(1024);
 
     if n < 32 {
-        return magnitudes;
+        return vec![0.0; band_count];
     }
 
-    // Local stack window buffer
-    let mut window = [0.0f32; 512];
+    let mut mono = [0.0f32; 1024];
     unsafe {
         let ptr = buffer_ptr.add(byte_offset);
         if is_float {
             let fptr = ptr as *const f32;
-            for i in 0..n {
-                window[i] = *fptr.add(i);
+            for f in 0..n {
+                let mut sum = 0.0f32;
+                for c in 0..ch {
+                    sum += *fptr.add(f * ch + c);
+                }
+                mono[f] = sum / ch as f32;
             }
         } else {
             let sptr = ptr as *const i16;
-            for i in 0..n {
-                window[i] = (*sptr.add(i) as f32) / 32768.0;
+            for f in 0..n {
+                let mut sum = 0.0f32;
+                for c in 0..ch {
+                    sum += (*sptr.add(f * ch + c) as f32) / 32768.0;
+                }
+                mono[f] = sum / ch as f32;
             }
         }
     }
 
-    for band in 0..band_count {
-        let t = band as f32 / (band_count as f32 - 1.0).max(1.0);
-        let center_freq = min_freq * (max_freq / min_freq).powf(t);
-        let omega = 2.0 * PI * center_freq / sample_rate;
-
-        let coeff = 2.0 * omega.cos();
-        let mut s_prev = 0.0f32;
-        let mut s_prev2 = 0.0f32;
-
-        for &sample in &window[..n] {
-            let s = sample + coeff * s_prev - s_prev2;
-            s_prev2 = s_prev;
-            s_prev = s;
-        }
-
-        let power = s_prev * s_prev + s_prev2 * s_prev2 - coeff * s_prev * s_prev2;
-        let mag = (power.max(0.0).sqrt() / (n as f32)).min(1.0);
-        magnitudes[band] = (mag * 2.5).clamp(0.0, 1.0);
-    }
-
-    magnitudes
+    compute_spectrum_with_rate(&mono[..n], band_count, sample_rate_hz)
 }
 
 /// Generates a normalized peak waveform vector of N points (e.g. 100 points)
@@ -149,7 +142,6 @@ pub fn compute_waveform_peaks(pcm_bytes: &[u8], is_float: bool, num_points: usiz
             peaks[pt] = max_abs.clamp(0.0, 1.0);
         }
     } else {
-        // PCM16 Little Endian
         let sample_count = pcm_bytes.len() / 2;
         if sample_count == 0 {
             return peaks;
@@ -175,7 +167,6 @@ pub fn compute_waveform_peaks(pcm_bytes: &[u8], is_float: bool, num_points: usiz
         }
     }
 
-    // Normalize peak envelope so loudest peak reaches ~0.95
     let global_max = peaks.iter().cloned().fold(0.0f32, f32::max);
     if global_max > 0.01 {
         let norm_scale = 0.95 / global_max;
@@ -185,4 +176,28 @@ pub fn compute_waveform_peaks(pcm_bytes: &[u8], is_float: bool, num_points: usiz
     }
 
     peaks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spectrum_peaks_at_sine_frequency() {
+        let sr = 48_000.0;
+        let freq = 1_000.0;
+        let samples: Vec<f32> = (0..1024)
+            .map(|i| (2.0 * PI * freq * i as f32 / sr).sin())
+            .collect();
+        let bands = compute_spectrum_with_rate(&samples, 16, sr);
+        assert_eq!(bands.len(), 16);
+        let max_band = bands
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+            .map(|(idx, _)| idx)
+            .unwrap();
+        // 1kHz sits around bands 7..9 in 40..16k log scale
+        assert!((6..=10).contains(&max_band), "max_band={max_band}, bands={bands:?}");
+    }
 }

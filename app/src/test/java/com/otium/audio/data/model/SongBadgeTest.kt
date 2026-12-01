@@ -61,7 +61,7 @@ class SongBadgeTest {
 
     @Test
     fun `extractFoldersFromSongs groups songs by directory`() {
-        val dummyUri = Uri.parse("content://dummy")
+        val dummyUri = org.mockito.Mockito.mock(Uri::class.java)
         val songs = listOf(
             Song(1, "S1", "A", "Alb", 1000, dummyUri, dummyUri, 100, "Music/Rock/s1.mp3", 0),
             Song(2, "S2", "A", "Alb", 1000, dummyUri, dummyUri, 100, "Music/Rock/s2.mp3", 0),

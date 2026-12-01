@@ -3,17 +3,21 @@ package com.otium.audio.playback
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import androidx.annotation.StringRes
+import com.otium.audio.R
 
 /**
  * The kinds of output worth a separate curve. Detection is a priority list rather than a
  * query for "the active route", which Android only exposes for communication devices: the
  * highest priority device that is currently present wins.
  */
-enum class OutputDevice(val key: String, val label: String) {
-    USB("usb", "DAC عبر USB"),
-    BLUETOOTH("bluetooth", "بلوتوث"),
-    WIRED("wired", "سماعة سلكية"),
-    SPEAKER("speaker", "مكبّر الهاتف");
+enum class OutputDevice(val key: String, @StringRes val labelResId: Int) {
+    USB("usb", R.string.output_device_usb),
+    BLUETOOTH("bluetooth", R.string.output_device_bluetooth),
+    WIRED("wired", R.string.output_device_wired),
+    SPEAKER("speaker", R.string.output_device_speaker);
+
+    fun label(context: Context): String = context.getString(labelResId)
 
     companion object {
         fun detect(context: Context): OutputDevice {

@@ -1,24 +1,48 @@
 package com.otium.audio.playback
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Remembers the equalizer between runs, once per kind of output. A phone speaker and a pair
  * of headphones want different curves, so each keeps its own.
  *
- * Slider drags are throttled: a full sweep of the ten bands writes a handful of times
- * rather than a hundred.
+ * Slider drags are throttled AND trailing-debounced so the final slider value is never lost.
  */
 class EqProfileStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var lastWrite = 0L
+    private var pendingDevice: String? = null
+    private var pendingState: EqualizerState? = null
+    private val flushRunnable = Runnable {
+        val dev = pendingDevice
+        val st = pendingState
+        if (dev != null && st != null) {
+            pendingDevice = null
+            pendingState = null
+            writeNow(dev, st)
+        }
+    }
 
     fun save(device: String, state: EqualizerState, force: Boolean = false) {
+        mainHandler.removeCallbacks(flushRunnable)
         val now = System.currentTimeMillis()
-        if (!force && now - lastWrite < WRITE_INTERVAL_MS) return
-        lastWrite = now
+        if (!force && now - lastWrite < WRITE_INTERVAL_MS) {
+            pendingDevice = device
+            pendingState = state
+            mainHandler.postDelayed(flushRunnable, WRITE_INTERVAL_MS)
+            return
+        }
+        pendingDevice = null
+        pendingState = null
+        writeNow(device, state)
+    }
 
+    private fun writeNow(device: String, state: EqualizerState) {
+        lastWrite = System.currentTimeMillis()
         prefs.edit()
             .putString(key(device, BANDS), state.bands.joinToString(",") { it.levelDb.toString() })
             .putInt(key(device, BASS), state.bassBoostStrength)

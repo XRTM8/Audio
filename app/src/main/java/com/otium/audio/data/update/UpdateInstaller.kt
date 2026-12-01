@@ -47,21 +47,30 @@ object UpdateInstaller {
      * Blocking download, call from a background dispatcher. [onProgress] receives 0..100 and
      * may be invoked from that background thread.
      */
-    suspend fun download(context: Context, url: String, onProgress: (Int) -> Unit): File? =
+    suspend fun download(
+        context: Context,
+        url: String,
+        expectedSha256: String? = null,
+        onProgress: (Int) -> Unit
+    ): File? =
         withContext(Dispatchers.IO) {
+            if (!url.startsWith("https://")) return@withContext null
             val directory = File(context.cacheDir, "updates").apply { mkdirs() }
             directory.listFiles()?.forEach { it.delete() }
             val target = File(directory, "otium-update.apk")
 
-            val downloaded = runCatching { fetch(url, target, onProgress) }.getOrNull()
-            if (downloaded == null || target.length() == 0L || !signedLikeUs(context, target)) {
+            val actualHash = runCatching { fetch(url, target, onProgress) }.getOrNull()
+            val hashMatches = expectedSha256 == null ||
+                (actualHash != null && actualHash.equals(expectedSha256, ignoreCase = true))
+
+            if (actualHash == null || !hashMatches || target.length() == 0L || !signedLikeUs(context, target)) {
                 target.delete()
                 return@withContext null
             }
             target
         }
 
-    private fun fetch(initialUrl: String, target: File, onProgress: (Int) -> Unit): File? {
+    private fun fetch(initialUrl: String, target: File, onProgress: (Int) -> Unit): String? {
         var currentUrl = initialUrl
         var redirects = 0
         val maxRedirects = 6
@@ -69,8 +78,9 @@ object UpdateInstaller {
 
         try {
             while (redirects < maxRedirects) {
+                if (!currentUrl.startsWith("https://")) return null
                 connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     setRequestProperty("User-Agent", "Otium-Audio-App")
@@ -86,7 +96,7 @@ object UpdateInstaller {
                 ) {
                     val location = connection.getHeaderField("Location")
                     connection.disconnect()
-                    if (location.isNullOrEmpty()) return null
+                    if (location.isNullOrEmpty() || !location.startsWith("https://")) return null
                     currentUrl = location
                     redirects++
                     continue
@@ -100,6 +110,7 @@ object UpdateInstaller {
                 val total = connection.contentLengthLong
                 var read = 0L
                 var lastPercent = -1
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
 
                 connection.inputStream.use { input ->
                     target.outputStream().use { output ->
@@ -107,6 +118,7 @@ object UpdateInstaller {
                         while (true) {
                             val count = input.read(buffer)
                             if (count <= 0) break
+                            digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                             read += count
                             if (total > 0) {
@@ -119,7 +131,7 @@ object UpdateInstaller {
                         }
                     }
                 }
-                return target
+                return digest.digest().joinToString("") { "%02x".format(it) }
             }
             return null
         } finally {

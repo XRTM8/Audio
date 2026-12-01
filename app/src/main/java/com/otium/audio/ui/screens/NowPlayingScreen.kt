@@ -135,9 +135,10 @@ import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.runtime.collectAsState
 import com.otium.audio.audio.dsp.NativeAudioDsp
-import com.otium.audio.data.lyrics.LrclibClient
-import com.otium.audio.data.lyrics.LrcParser
+import com.otium.audio.data.lyrics.LyricsLoadState
+import com.otium.audio.data.lyrics.LyricsRepository
 import com.otium.audio.data.lyrics.TrackLyrics
 import com.otium.audio.data.model.Song
 import com.otium.audio.playback.EqualizerState
@@ -189,6 +190,7 @@ fun NowPlayingScreen(
     sleepTimerActions: SleepTimerActions,
     onCollapse: () -> Unit,
     onEditTagClick: () -> Unit,
+    waveformPeaksFlow: StateFlow<FloatArray?>? = null,
     modifier: Modifier = Modifier
 ) = NowPlayingScreen(
     song = song,
@@ -233,6 +235,7 @@ fun NowPlayingScreen(
     onCancelSleepTimer = sleepTimerActions.onCancelTimer,
     onAddSleepMinutes = sleepTimerActions.onAddMinutes,
     onEditTagClick = onEditTagClick,
+    waveformPeaksFlow = waveformPeaksFlow,
     modifier = modifier
 )
 
@@ -281,6 +284,7 @@ fun NowPlayingScreen(
     onCancelSleepTimer: () -> Unit = {},
     onAddSleepMinutes: ((Int) -> Unit)? = null,
     onEditTagClick: () -> Unit = {},
+    waveformPeaksFlow: StateFlow<FloatArray?>? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -324,33 +328,18 @@ fun NowPlayingScreen(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showAudioInspector by remember { mutableStateOf(false) }
 
-    var lyrics by remember { mutableStateOf(TrackLyrics()) }
+    var lyricsState by remember { mutableStateOf<LyricsLoadState>(LyricsLoadState.Idle) }
     LaunchedEffect(song.relativePath, song.id, showLyrics) {
-        // Fast offline check: parse local LRC file if exists
-        val local = withContext(Dispatchers.IO) {
-            LrcParser.findLrcForAudio(song.relativePath)
-        }
-        if (local != null && local.lines.isNotEmpty()) {
-            lyrics = local
+        val offline = LyricsRepository.loadOffline(song)
+        if (offline != null) {
+            lyricsState = LyricsLoadState.Loaded(offline)
             return@LaunchedEffect
         }
-
-        // Lazy network fetch: only query LRCLIB over internet when user actually opens lyrics view
         if (showLyrics) {
-            lyrics = withContext(Dispatchers.IO) {
-                LrclibClient.fetchLyrics(
-                    context = context,
-                    songId = song.id,
-                    title = song.title,
-                    artist = song.artist,
-                    album = song.album,
-                    durationMs = song.durationMs,
-                    relativePath = song.relativePath,
-                    contentUri = song.contentUri
-                ) ?: TrackLyrics()
-            }
+            lyricsState = LyricsLoadState.Loading
+            lyricsState = LyricsRepository.loadFull(context, song)
         } else {
-            lyrics = TrackLyrics()
+            lyricsState = LyricsLoadState.Idle
         }
     }
 
@@ -564,12 +553,15 @@ fun NowPlayingScreen(
                         label = "art_lyrics"
                     ) { isLyricsMode ->
                         if (isLyricsMode) {
+                            val currentLyrics = (lyricsState as? LyricsLoadState.Loaded)?.lyrics ?: TrackLyrics()
+                            val isLyricsLoading = lyricsState is LyricsLoadState.Loading
                             Box(modifier = Modifier.padding(horizontal = 24.dp)) {
                                 LyricsSheet(
-                                    lyrics = lyrics,
+                                    lyrics = currentLyrics,
                                     positionFlow = positionFlow,
                                     onSeekTo = onSeekTo,
-                                    activeColor = animatedVibrant
+                                    activeColor = animatedVibrant,
+                                    isLoading = isLyricsLoading
                                 )
                             }
                         } else {
@@ -826,12 +818,14 @@ fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // ── Track Precision Slider ──────────────────────────────────
+                val waveformPeaks = waveformPeaksFlow?.collectAsState()?.value
                 TrackSlider(
                     positionFlow = positionFlow,
                     durationMs = durationMs,
                     onSeekTo = onSeekTo,
                     onSeekBy = onSeekBy,
                     waveformSeed = song.id,
+                    waveformPeaks = waveformPeaks,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
 

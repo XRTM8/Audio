@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,8 +63,27 @@ fun LyricsSheet(
     positionFlow: StateFlow<Long>,
     onSeekTo: (Long) -> Unit,
     activeColor: Color = AccentGold,
+    isLoading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    if (isLoading && lyrics.lines.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = activeColor)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.lyrics_loading),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            }
+        }
+        return
+    }
+
     if (lyrics.lines.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize(),
@@ -69,15 +91,16 @@ fun LyricsSheet(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "لا توجد كلمات متزامنة لهذا المقطع",
+                    text = stringResource(R.string.lyrics_not_found),
                     style = MaterialTheme.typography.titleMedium,
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "ضع ملف .lrc في مجلد المقطع أو اتصل بالإنترنت للبحث التلقائي",
+                    text = stringResource(R.string.lyrics_hint),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextTertiary
+                    color = TextTertiary,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -112,13 +135,29 @@ fun LyricsSheet(
         ) {
             item { Spacer(modifier = Modifier.height(64.dp)) }
 
+            if (!lyrics.isSynced) {
+                item {
+                    Text(
+                        text = stringResource(R.string.lyrics_unsynced_badge),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = activeColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DarkSheetCard)
+                            .border(1.dp, DarkSheetCardBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             itemsIndexed(
                 items = lyrics.lines,
                 key = { index, line -> "${index}_${line.timeMs}" }
             ) { index, line ->
-                val isActive = index == activeIndex
+                val isActive = lyrics.isSynced && index == activeIndex
                 val textColor by animateColorAsState(
                     targetValue = when {
+                        !lyrics.isSynced -> com.otium.audio.ui.theme.LocalOtiumColors.current.textPrimary
                         isActive -> com.otium.audio.ui.theme.LocalOtiumColors.current.textPrimary
                         index < activeIndex -> TextTertiary.copy(alpha = 0.35f)
                         else -> TextSecondary.copy(alpha = 0.55f)
@@ -155,10 +194,14 @@ fun LyricsSheet(
                         }
                         .clip(RoundedCornerShape(14.dp))
                         .background(lineBgColor)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSeekTo(line.timeMs)
-                        }
+                        .then(
+                            if (lyrics.isSynced) {
+                                Modifier.clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSeekTo(line.timeMs)
+                                }
+                            } else Modifier
+                        )
                         .padding(vertical = 10.dp, horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {

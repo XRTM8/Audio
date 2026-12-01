@@ -1,11 +1,12 @@
 package com.otium.audio.ui.viewmodel
 
-import androidx.lifecycle.createSavedStateHandle
+import android.content.IntentSender
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.otium.audio.BuildConfig
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.data.model.AudioAlbum
@@ -14,12 +15,18 @@ import com.otium.audio.data.model.AudioFolder
 import com.otium.audio.data.model.Song
 import com.otium.audio.data.model.SortOrder
 import com.otium.audio.data.repository.AudioRepository
+import com.otium.audio.data.repository.TagUpdateResult
 import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.playback.EqualizerController
 import com.otium.audio.playback.MusicController
 import com.otium.audio.playback.SleepTimerController
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -27,14 +34,17 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+data class PendingTagWriteRequest(
+    val songId: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val intentSender: IntentSender
+)
 
 @OptIn(FlowPreview::class)
 class MusicViewModel(
@@ -52,13 +62,15 @@ class MusicViewModel(
 
     private val initialSortOrder = savedStateHandle?.get<String>("sort_order")
         ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
-        ?: SortOrder.DATE_ADDED_DESC
+        ?: repository.getSortOrder()
 
     private val _uiState = MutableStateFlow(
         MusicUiState(
             selectedTab = initialTab,
             sortOrder = initialSortOrder,
             minDurationSeconds = repository.getMinDurationSeconds(),
+            blacklistedFolders = repository.getBlacklistedFolders(),
+            isLoudnessNormalizationEnabled = equalizerController.state.value.isLoudnessNormalizationEnabled,
             isDarkMode = repository.isDarkMode(),
             hasStoragePermission = initialHasPermission
         )
@@ -68,7 +80,12 @@ class MusicViewModel(
     /** Ticks four times a second while playing; collected only by the progress widgets. */
     val position: StateFlow<Long> = musicController.position
 
-    /** Fine-grained flows for isolated UI recomposition */
+    private val _waveformPeaks = MutableStateFlow<FloatArray?>(null)
+    val waveformPeaks: StateFlow<FloatArray?> = _waveformPeaks.asStateFlow()
+
+    private val _pendingTagWrite = MutableStateFlow<PendingTagWriteRequest?>(null)
+    val pendingTagWrite: StateFlow<PendingTagWriteRequest?> = _pendingTagWrite.asStateFlow()
+
     val currentSong: StateFlow<Song?> = musicController.playbackState
         .map { it.currentSong }
         .distinctUntilChanged()
@@ -87,6 +104,8 @@ class MusicViewModel(
 
     private var libraryLoaded = false
     private var lastRecordedSongId: Long? = null
+    private var lastWaveformSongId: Long? = null
+    private var waveformJob: Job? = null
     private var sessionRestored = false
     private var playlistSongsJob: Job? = null
 
@@ -110,80 +129,69 @@ class MusicViewModel(
         _uiState.update { it.copy(hasStoragePermission = true) }
         if (libraryLoaded) return
         libraryLoaded = true
-        // Immediately scan now that permission is granted so songs appear
-        // on first launch without needing an app restart.
         repository.refresh()
         loadLibrary()
     }
 
-    // Seven independent collectors used to drive seven separate state writes, and every
-    // derived flow re-opened its own MediaStore observer upstream. One combine, one write.
     private fun loadLibrary() {
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
-                    var lastSongsRef: List<Song>? = null
-                    var cachedArtists: List<AudioArtist> = emptyList()
-                    var cachedAlbums: List<AudioAlbum> = emptyList()
+                var lastSongsRef: List<Song>? = null
+                var cachedArtists: List<AudioArtist> = emptyList()
+                var cachedAlbums: List<AudioAlbum> = emptyList()
 
-                    combine(
-                        repository.getAllSongsFlow(),
-                        repository.getFavoritesFlow(),
-                        repository.getFoldersFlow(),
-                        repository.getPlaylistsFlow()
-                    ) { songs, favorites, folders, playlists ->
-                        Library(songs, favorites, folders, playlists)
+                combine(
+                    repository.getAllSongsFlow(),
+                    repository.getFavoritesFlow(),
+                    repository.getFoldersFlow(),
+                    repository.getPlaylistsFlow()
+                ) { songs, favorites, folders, playlists ->
+                    Library(songs, favorites, folders, playlists)
+                }
+                    .combine(repository.getRecentlyPlayedFlow()) { lib, played ->
+                        lib.copy(recentlyPlayed = played)
                     }
-                        .combine(repository.getRecentlyPlayedFlow()) { lib, played ->
-                            lib.copy(recentlyPlayed = played)
+                    .combine(repository.getMostPlayedFlow(MOST_PLAYED_LIMIT)) { lib, top ->
+                        lib.copy(mostPlayed = top)
+                    }
+                    .combine(repository.getRecentlyAddedFlow()) { lib, added ->
+                        lib.copy(recentlyAdded = added)
+                    }
+                    .combine(repository.getWeeklyRotationFlow()) { lib, weekly ->
+                        lib.copy(weeklyRotation = weekly)
+                    }
+                    .combine(repository.getForgottenGemsFlow()) { lib, gems ->
+                        lib.copy(forgottenGems = gems)
+                    }
+                    .conflate()
+                    .collect { lib ->
+                        if (lib.songs !== lastSongsRef) {
+                            lastSongsRef = lib.songs
+                            cachedArtists = AudioArtist.extractArtistsFromSongs(lib.songs)
+                            cachedAlbums = AudioAlbum.extractAlbumsFromSongs(lib.songs)
                         }
-                        .combine(repository.getMostPlayedFlow(MOST_PLAYED_LIMIT)) { lib, top ->
-                            lib.copy(mostPlayed = top)
+                        _uiState.update {
+                            it.copy(
+                                songs = lib.songs,
+                                artists = cachedArtists,
+                                albums = cachedAlbums,
+                                favorites = lib.favorites,
+                                folders = lib.folders,
+                                playlists = lib.playlists,
+                                history = lib.recentlyPlayed,
+                                mostPlayed = lib.mostPlayed,
+                                recentlyAdded = lib.recentlyAdded,
+                                weeklyRotation = lib.weeklyRotation,
+                                forgottenGems = lib.forgottenGems
+                            )
                         }
-                        .combine(repository.getRecentlyAddedFlow()) { lib, added ->
-                            lib.copy(recentlyAdded = added)
-                        }
-                        .combine(repository.getWeeklyRotationFlow()) { lib, weekly ->
-                            lib.copy(weeklyRotation = weekly)
-                        }
-                        .combine(repository.getForgottenGemsFlow()) { lib, gems ->
-                            lib.copy(forgottenGems = gems)
-                        }
-                        .conflate()
-                        .collect { lib ->
-                            // Only re-extract artist & album hierarchies when the songs list reference actually changes
-                            if (lib.songs !== lastSongsRef) {
-                                lastSongsRef = lib.songs
-                                cachedArtists = AudioArtist.extractArtistsFromSongs(lib.songs)
-                                cachedAlbums = AudioAlbum.extractAlbumsFromSongs(lib.songs)
-                            }
-                            _uiState.update {
-                                it.copy(
-                                    songs = lib.songs,
-                                    artists = cachedArtists,
-                                    albums = cachedAlbums,
-                                    favorites = lib.favorites,
-                                    folders = lib.folders,
-                                    playlists = lib.playlists,
-                                    history = lib.recentlyPlayed,
-                                    mostPlayed = lib.mostPlayed,
-                                    recentlyAdded = lib.recentlyAdded,
-                                    weeklyRotation = lib.weeklyRotation,
-                                    forgottenGems = lib.forgottenGems
-                                )
-                            }
-                        }
+                    }
             }.onFailure { e ->
                 android.util.Log.e("MusicViewModel", "Error collecting library flows", e)
             }
         }
     }
 
-    /**
-     * The queue can only be rebuilt once two separate things are ready: the library, and
-     * the media controller's connection to the service. On a cold start the connection is
-     * usually the slower of the two, so this waits for both and keeps trying; the earlier
-     * version gave up on the first attempt and marked itself done.
-     */
     private fun restoreSession() {
         if (!musicController.hasSavedSession()) return
         viewModelScope.launch {
@@ -208,12 +216,21 @@ class MusicViewModel(
                 musicController.playbackState.collectLatest { playback ->
                     _uiState.update { it.copy(playbackState = playback) }
 
-                    // This used to run on every position tick — four history rows per second,
-                    // colliding with the media scanner. Record once per track instead.
-                    val songId = playback.currentSong?.id ?: return@collectLatest
-                    if (songId != lastRecordedSongId) {
-                        lastRecordedSongId = songId
-                        runCatching { repository.recordHistory(songId) }
+                    val song = playback.currentSong ?: return@collectLatest
+                    equalizerController.setTrackReplayGainDb(song.replayGainDb)
+
+                    if (song.id != lastWaveformSongId) {
+                        lastWaveformSongId = song.id
+                        _waveformPeaks.value = null
+                        waveformJob?.cancel()
+                        waveformJob = viewModelScope.launch(Dispatchers.IO) {
+                            _waveformPeaks.value = repository.getWaveformPeaks(song)
+                        }
+                    }
+
+                    if (song.id != lastRecordedSongId) {
+                        lastRecordedSongId = song.id
+                        runCatching { repository.recordHistory(song.id) }
                     }
                 }
             }.onFailure { e ->
@@ -225,7 +242,12 @@ class MusicViewModel(
     private fun observeEqualizer() {
         viewModelScope.launch {
             equalizerController.state.collectLatest { state ->
-                _uiState.update { it.copy(equalizerState = state) }
+                _uiState.update {
+                    it.copy(
+                        equalizerState = state,
+                        isLoudnessNormalizationEnabled = state.isLoudnessNormalizationEnabled
+                    )
+                }
             }
         }
     }
@@ -266,7 +288,6 @@ class MusicViewModel(
 
     fun checkForUpdates() {
         viewModelScope.launch {
-            // Not on the first frame: a network round trip should never race the UI.
             delay(UPDATE_CHECK_DELAY_MS)
             UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)?.let { update ->
                 _uiState.update { it.copy(availableUpdate = update) }
@@ -285,6 +306,7 @@ class MusicViewModel(
 
     fun setSortOrder(order: SortOrder) {
         savedStateHandle?.set("sort_order", order.name)
+        repository.setSortOrder(order)
         _uiState.update { it.copy(sortOrder = order) }
     }
 
@@ -309,7 +331,6 @@ class MusicViewModel(
     fun clearSelectedAlbum() = _uiState.update { it.copy(selectedAlbum = null) }
 
     fun selectFolder(folder: AudioFolder) = _uiState.update { it.copy(selectedFolder = folder) }
-
     fun clearSelectedFolder() = _uiState.update { it.copy(selectedFolder = null) }
 
     fun selectPlaylist(playlist: PlaylistEntity) {
@@ -403,7 +424,29 @@ class MusicViewModel(
 
     fun saveSongMetadata(songId: Long, title: String, artist: String, album: String) {
         viewModelScope.launch {
-            repository.updateSongMetadata(songId, title, artist, album)
+            when (val res = repository.updateSongMetadata(songId, title, artist, album)) {
+                is TagUpdateResult.NeedsPermission -> {
+                    _pendingTagWrite.value = PendingTagWriteRequest(
+                        songId = songId,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        intentSender = res.intentSender
+                    )
+                }
+                TagUpdateResult.Success, TagUpdateResult.Failed -> {
+                    _uiState.update { it.copy(songToEdit = null) }
+                }
+            }
+        }
+    }
+
+    fun onTagWritePermissionResult(granted: Boolean) {
+        val pending = _pendingTagWrite.value
+        _pendingTagWrite.value = null
+        if (granted && pending != null) {
+            saveSongMetadata(pending.songId, pending.title, pending.artist, pending.album)
+        } else {
             _uiState.update { it.copy(songToEdit = null) }
         }
     }
@@ -455,13 +498,9 @@ class MusicViewModel(
 
     fun toggleEqualizer(enabled: Boolean) = equalizerController.setEnabled(enabled)
     fun setAutoPreAmp(enabled: Boolean) = equalizerController.setAutoPreAmp(enabled)
-    fun setPreAmpGain(gainDb: Float) {
-        // Only the DSP applies gain. Doing it here as well made every boost twice as loud,
-        // which is exactly what a clipped, dirty sound feels like.
-        equalizerController.setPreAmpGain(gainDb)
-    }
-    fun setEqualizerBandLevel(bandIndex: Short, level: Float) =
-        equalizerController.setBandLevel(bandIndex, level)
+    fun setPreAmpGain(gainDb: Float) = equalizerController.setPreAmpGain(gainDb)
+    fun setEqualizerBandLevel(bandIndex: Short, levelDb: Float) =
+        equalizerController.setBandLevel(bandIndex, levelDb)
     fun setBassBoost(strength: Int) = equalizerController.setBassBoost(strength)
     fun setVirtualizer(strength: Int) = equalizerController.setVirtualizer(strength)
     fun applyEqualizerPreset(preset: String) = equalizerController.applyPreset(preset)
@@ -505,7 +544,17 @@ class MusicViewModel(
         _uiState.update { it.copy(minDurationSeconds = seconds) }
     }
 
+    fun toggleFolderBlacklist(folderPath: String) {
+        val current = repository.getBlacklistedFolders().toMutableSet()
+        if (!current.add(folderPath)) {
+            current.remove(folderPath)
+        }
+        repository.setBlacklistedFolders(current)
+        _uiState.update { it.copy(blacklistedFolders = current) }
+    }
+
     fun toggleLoudnessNormalization(enabled: Boolean) {
+        equalizerController.setLoudnessNormalization(enabled)
         _uiState.update { it.copy(isLoudnessNormalizationEnabled = enabled) }
     }
 
@@ -531,6 +580,16 @@ class MusicViewModel(
         viewModelScope.launch {
             val ok = runCatching { repository.importBackupJson(jsonString) }.getOrDefault(false)
             if (ok) {
+                val restoredOrder = repository.getSortOrder()
+                val restoredDark = repository.isDarkMode()
+                val restoredMinDur = repository.getMinDurationSeconds()
+                _uiState.update {
+                    it.copy(
+                        sortOrder = restoredOrder,
+                        isDarkMode = restoredDark,
+                        minDurationSeconds = restoredMinDur
+                    )
+                }
                 repository.refresh()
             }
             onResult(ok)

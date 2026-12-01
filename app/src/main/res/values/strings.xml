@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Otium Audio</string>
     <string name="playback_notification_channel_name">Otium Music Playback</string>
+    <string name="welcome_title">Welcome to Otium Audio</string>
     <string name="permission_storage_rationale">Otium Audio needs permission to read audio files from your device to build your offline music library.</string>
     <string name="grant_permission">Grant Permission</string>
     <string name="no_songs_found">No music tracks found on device</string>
@@ -12,4 +13,13 @@
     <string name="playlist_name">Playlist Name</string>
     <string name="cancel">Cancel</string>
     <string name="create">Create</string>
+    <string name="output_device_usb">USB DAC</string>
+    <string name="output_device_bluetooth">Bluetooth</string>
+    <string name="output_device_wired">Wired Headphones</string>
+    <string name="output_device_speaker">Phone Speaker</string>
+    <string name="widget_default_artist">Touch to play</string>
+    <string name="lyrics_loading">Searching for lyrics…</string>
+    <string name="lyrics_not_found">No lyrics found for this track</string>
+    <string name="lyrics_hint">Place an .lrc file beside the track or connect to the internet for automatic lookup</string>
+    <string name="lyrics_unsynced_badge">Unsynced Lyrics</string>
 </resources>

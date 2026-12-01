@@ -8,6 +8,7 @@ import com.otium.audio.data.local.entity.FavoriteEntity
 import com.otium.audio.data.local.entity.HistoryEntity
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.data.local.entity.PlaylistSongCrossRef
+import com.otium.audio.data.local.entity.TrackMetadataEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -132,4 +133,21 @@ interface AudioDao {
 
     @Query("DELETE FROM playback_history WHERE playedAt < :cutoff")
     suspend fun pruneHistory(cutoff: Long)
+
+    // --- Track Metadata & Waveform Cache -----------------------------------
+
+    @Query("SELECT * FROM tracks_metadata_cache")
+    suspend fun getAllTrackMetadata(): List<TrackMetadataEntity>
+
+    @Query("SELECT * FROM tracks_metadata_cache WHERE songId = :songId LIMIT 1")
+    suspend fun getTrackMetadata(songId: Long): TrackMetadataEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrackMetadata(items: List<TrackMetadataEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSingleTrackMetadata(item: TrackMetadataEntity)
+
+    @Query("DELETE FROM tracks_metadata_cache WHERE songId NOT IN (:validIds)")
+    suspend fun pruneTrackMetadata(validIds: List<Long>)
 }

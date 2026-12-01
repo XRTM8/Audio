@@ -1,9 +1,17 @@
 package com.otium.audio.data.repository
 
+import android.content.IntentSender
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.data.model.AudioFolder
 import com.otium.audio.data.model.Song
+import com.otium.audio.data.model.SortOrder
 import kotlinx.coroutines.flow.Flow
+
+sealed interface TagUpdateResult {
+    data object Success : TagUpdateResult
+    data class NeedsPermission(val intentSender: IntentSender) : TagUpdateResult
+    data object Failed : TagUpdateResult
+}
 
 interface AudioRepository {
     fun getAllSongsFlow(): Flow<List<Song>>
@@ -27,7 +35,10 @@ interface AudioRepository {
     fun getWeeklyRotationFlow(limit: Int = 30): Flow<List<Song>>
     fun getForgottenGemsFlow(limit: Int = 30): Flow<List<Song>>
     fun searchSongs(query: String): Flow<List<Song>>
-    suspend fun updateSongMetadata(songId: Long, title: String, artist: String, album: String): Boolean
+    suspend fun updateSongMetadata(songId: Long, title: String, artist: String, album: String): TagUpdateResult
+
+    /** Extracts or loads cached normalized waveform peaks (0..1) for a track. */
+    suspend fun getWaveformPeaks(song: Song, points: Int = 84): FloatArray?
 
     /** Force an immediate MediaStore re-scan without waiting for the observer debounce. */
     fun refresh()
@@ -35,15 +46,23 @@ interface AudioRepository {
     /** Observes whether an explicit library rescan is currently in progress. */
     fun isScanningFlow(): Flow<Boolean>
 
-    /** Export user playlists and favorites to a structured JSON string */
+    /** Export user playlists, favorites, and settings to a portable JSON string */
     suspend fun exportBackupJson(): String
 
-    /** Restore playlists and favorites from a JSON string */
+    /** Restore playlists, favorites, and settings from a JSON string (supports v1 & v2) */
     suspend fun importBackupJson(jsonString: String): Boolean
 
     /** Minimum duration threshold for filtering audio tracks */
     fun getMinDurationSeconds(): Int
     fun setMinDurationSeconds(seconds: Int)
+
+    /** Folder exclusion blacklist */
+    fun getBlacklistedFolders(): Set<String>
+    fun setBlacklistedFolders(folders: Set<String>)
+
+    /** Sort order persistence */
+    fun getSortOrder(): SortOrder
+    fun setSortOrder(order: SortOrder)
 
     /** Theme Preference (Dark AMOLED vs Studio Light) */
     fun isDarkMode(): Boolean

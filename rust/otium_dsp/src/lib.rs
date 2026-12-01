@@ -10,10 +10,108 @@ pub mod search;
 pub mod waveform;
 pub mod lyrics;
 
-use engine::OtiumDspEngine;
+use engine::{OtiumDspEngine, PendingDspParams};
 use jni::objects::{JByteArray, JByteBuffer, JClass, JFloatArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+
+/// Thread-safe handle isolating UI parameter writes from the real-time audio thread.
+/// Audio processing never blocks on UI; metering reads lock-free atomics.
+pub struct SafeDspHandle {
+    engine: UnsafeCell<OtiumDspEngine>,
+    audio_lock: Mutex<()>,
+    pending: Mutex<PendingDspParams>,
+    params_dirty: AtomicBool,
+    reset_pending: AtomicBool,
+    levels: [AtomicU32; 4],
+}
+
+unsafe impl Send for SafeDspHandle {}
+unsafe impl Sync for SafeDspHandle {}
+
+impl SafeDspHandle {
+    fn new(sample_rate_hz: f32) -> Self {
+        Self {
+            engine: UnsafeCell::new(OtiumDspEngine::new(sample_rate_hz)),
+            audio_lock: Mutex::new(()),
+            pending: Mutex::new(PendingDspParams::default()),
+            params_dirty: AtomicBool::new(false),
+            reset_pending: AtomicBool::new(false),
+            levels: [
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+            ],
+        }
+    }
+
+    fn update_params<F: FnOnce(&mut PendingDspParams)>(&self, f: F) {
+        if let Ok(mut guard) = self.pending.lock() {
+            f(&mut guard);
+            self.params_dirty.store(true, Ordering::Release);
+        }
+    }
+
+    fn request_reset(&self) {
+        self.reset_pending.store(true, Ordering::Release);
+        for l in &self.levels {
+            l.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn process_buffer(&self, ptr: *mut u8, len: usize, is_float: bool, channels: usize) {
+        let Ok(_audio_guard) = self.audio_lock.lock() else {
+            return;
+        };
+        let engine = unsafe { &mut *self.engine.get() };
+
+        if self.reset_pending.swap(false, Ordering::AcqRel) {
+            engine.reset();
+        }
+        if self.params_dirty.load(Ordering::Acquire) {
+            if let Ok(guard) = self.pending.try_lock() {
+                let snapshot = *guard;
+                self.params_dirty.store(false, Ordering::Release);
+                drop(guard);
+                engine.apply_params(&snapshot);
+            }
+        }
+
+        unsafe {
+            if is_float {
+                let float_samples = len / 4;
+                if float_samples > 0 {
+                    let slice = std::slice::from_raw_parts_mut(ptr as *mut f32, float_samples);
+                    engine.process_interleaved_float_channels(slice, channels);
+                }
+            } else {
+                let pcm16_samples = len / 2;
+                if pcm16_samples > 0 {
+                    let slice = std::slice::from_raw_parts_mut(ptr as *mut i16, pcm16_samples);
+                    engine.process_interleaved_pcm16_channels(slice, channels);
+                }
+            }
+        }
+
+        let lv = engine.get_levels();
+        for i in 0..4 {
+            self.levels[i].store(lv[i].to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    fn read_levels(&self) -> [f32; 4] {
+        [
+            f32::from_bits(self.levels[0].load(Ordering::Relaxed)),
+            f32::from_bits(self.levels[1].load(Ordering::Relaxed)),
+            f32::from_bits(self.levels[2].load(Ordering::Relaxed)),
+            f32::from_bits(self.levels[3].load(Ordering::Relaxed)),
+        ]
+    }
+}
 
 macro_rules! catch_panic_or {
     ($default:expr, $body:expr) => {
@@ -34,10 +132,12 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_createEngin
     _class: JClass,
     sample_rate: jint,
 ) -> jlong {
-    if sample_rate <= 0 { return 0; }
+    if sample_rate <= 0 {
+        return 0;
+    }
     catch_panic_or!(0, {
-        let engine = Box::new(OtiumDspEngine::new(sample_rate as f32));
-        Box::into_raw(engine) as jlong
+        let handle = Box::new(SafeDspHandle::new(sample_rate as f32));
+        Box::into_raw(handle) as jlong
     })
 }
 
@@ -47,10 +147,12 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_destroyEngi
     _class: JClass,
     engine_ptr: jlong,
 ) {
-    if engine_ptr == 0 { return; }
+    if engine_ptr == 0 {
+        return;
+    }
     catch_panic_or!((), {
         unsafe {
-            let _ = Box::from_raw(engine_ptr as *mut OtiumDspEngine);
+            let _ = Box::from_raw(engine_ptr as *mut SafeDspHandle);
         }
     });
 }
@@ -61,10 +163,12 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_resetEngine
     _class: JClass,
     engine_ptr: jlong,
 ) {
-    if engine_ptr == 0 { return; }
+    if engine_ptr == 0 {
+        return;
+    }
     catch_panic_or!((), {
-        let engine = unsafe { &mut *(engine_ptr as *mut OtiumDspEngine) };
-        engine.reset();
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
+        handle.request_reset();
     });
 }
 
@@ -82,25 +186,27 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_setParamete
     clarity_strength: jint,
     is_enabled: jboolean,
 ) {
-    if engine_ptr == 0 { return; }
+    if engine_ptr == 0 {
+        return;
+    }
     catch_panic_or!((), {
-        let engine = unsafe { &mut *(engine_ptr as *mut OtiumDspEngine) };
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
 
         let mut gains = [0.0_f32; 10];
         if !band_gains_db.is_null() {
             let _ = env.get_float_array_region(&band_gains_db, 0, &mut gains);
         }
 
-        engine.set_parameters(
-            pre_amp_db,
-            &gains,
-            virtualizer_strength,
-            reverb_strength,
-            reverb_preset,
-            chorus_strength,
-            clarity_strength,
-            is_enabled != 0,
-        );
+        handle.update_params(|p| {
+            p.pre_amp_db = pre_amp_db;
+            p.band_gains_db = gains;
+            p.virtualizer_strength = virtualizer_strength;
+            p.reverb_strength = reverb_strength;
+            p.reverb_preset = reverb_preset;
+            p.chorus_strength = chorus_strength;
+            p.clarity_strength = clarity_strength;
+            p.is_enabled = is_enabled != 0;
+        });
     });
 }
 
@@ -111,10 +217,14 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_setCrossfee
     engine_ptr: jlong,
     enabled: jboolean,
 ) {
-    if engine_ptr == 0 { return; }
+    if engine_ptr == 0 {
+        return;
+    }
     catch_panic_or!((), {
-        let engine = unsafe { &mut *(engine_ptr as *mut OtiumDspEngine) };
-        engine.set_crossfeed(enabled != 0);
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
+        handle.update_params(|p| {
+            p.crossfeed_enabled = enabled != 0;
+        });
     });
 }
 
@@ -128,43 +238,62 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_processDire
     byte_length: jint,
     is_float: jboolean,
 ) {
-    if engine_ptr == 0 || buffer_obj.is_null() || byte_length <= 0 || byte_offset < 0 { return; }
-    catch_panic_or!((), {
-        let capacity = match env.get_direct_buffer_capacity(&buffer_obj) {
-            Ok(c) => c,
-            Err(_) => return,
-        };
+    process_direct_buffer_impl(env, engine_ptr, buffer_obj, byte_offset, byte_length, is_float, 2);
+}
 
+#[no_mangle]
+pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_processDirectBufferChannels(
+    env: JNIEnv,
+    _class: JClass,
+    engine_ptr: jlong,
+    buffer_obj: JByteBuffer,
+    byte_offset: jint,
+    byte_length: jint,
+    is_float: jboolean,
+    channels: jint,
+) {
+    process_direct_buffer_impl(
+        env,
+        engine_ptr,
+        buffer_obj,
+        byte_offset,
+        byte_length,
+        is_float,
+        channels.max(1) as usize,
+    );
+}
+
+fn process_direct_buffer_impl(
+    env: JNIEnv,
+    engine_ptr: jlong,
+    buffer_obj: JByteBuffer,
+    byte_offset: jint,
+    byte_length: jint,
+    is_float: jboolean,
+    channels: usize,
+) {
+    if engine_ptr == 0 || buffer_obj.is_null() || byte_length <= 0 || byte_offset < 0 {
+        return;
+    }
+    catch_panic_or!((), {
+        let Ok(capacity) = env.get_direct_buffer_capacity(&buffer_obj) else {
+            return;
+        };
         let offset = byte_offset as usize;
         let length = byte_length as usize;
-
-        if offset + length > capacity { return; }
-
-        let buffer_address = match env.get_direct_buffer_address(&buffer_obj) {
-            Ok(addr) => addr,
-            Err(_) => return,
-        };
-
-        if buffer_address.is_null() { return; }
-
-        let engine = unsafe { &mut *(engine_ptr as *mut OtiumDspEngine) };
-
-        unsafe {
-            let ptr = buffer_address.add(offset);
-            if is_float != 0 {
-                let float_samples = length / 4;
-                if float_samples > 0 {
-                    let slice = std::slice::from_raw_parts_mut(ptr as *mut f32, float_samples);
-                    engine.process_interleaved_float(slice);
-                }
-            } else {
-                let pcm16_samples = length / 2;
-                if pcm16_samples > 0 {
-                    let slice = std::slice::from_raw_parts_mut(ptr as *mut i16, pcm16_samples);
-                    engine.process_interleaved_pcm16(slice);
-                }
-            }
+        if offset + length > capacity {
+            return;
         }
+        let Ok(buffer_address) = env.get_direct_buffer_address(&buffer_obj) else {
+            return;
+        };
+        if buffer_address.is_null() {
+            return;
+        }
+
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
+        let ptr = unsafe { buffer_address.add(offset) };
+        handle.process_buffer(ptr, length, is_float != 0, channels);
     });
 }
 
@@ -174,10 +303,12 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_getEnginePe
     _class: JClass,
     engine_ptr: jlong,
 ) -> jni::sys::jfloatArray {
-    if engine_ptr == 0 { return std::ptr::null_mut(); }
+    if engine_ptr == 0 {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
-        let engine = unsafe { &*(engine_ptr as *const OtiumDspEngine) };
-        let levels = engine.get_levels();
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
+        let levels = handle.read_levels();
 
         match env.new_float_array(4) {
             Ok(arr) => {
@@ -196,10 +327,12 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_getEnginePe
     engine_ptr: jlong,
     out_array: JFloatArray,
 ) -> jboolean {
-    if engine_ptr == 0 || out_array.is_null() { return 0; }
+    if engine_ptr == 0 || out_array.is_null() {
+        return 0;
+    }
     catch_panic_or!(0, {
-        let engine = unsafe { &*(engine_ptr as *const OtiumDspEngine) };
-        let levels = engine.get_levels();
+        let handle = unsafe { &*(engine_ptr as *const SafeDspHandle) };
+        let levels = handle.read_levels();
         if env.set_float_array_region(&out_array, 0, &levels).is_ok() {
             1
         } else {
@@ -218,7 +351,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_scanAudioFi
     _class: JClass,
     path: JString,
 ) -> jni::sys::jstring {
-    if path.is_null() { return std::ptr::null_mut(); }
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let path_str: String = match env.get_string(&path) {
             Ok(js) => js.into(),
@@ -227,7 +362,7 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_scanAudioFi
 
         if let Some(meta) = scanner::scan_file(&path_str) {
             let json = format!(
-                "{{\"title\":{},\"artist\":{},\"album\":{},\"durationMs\":{},\"bitrate\":{},\"sampleRate\":{},\"format\":{},\"hasArtwork\":{}}}",
+                "{{\"title\":{},\"artist\":{},\"album\":{},\"durationMs\":{},\"bitrate\":{},\"sampleRate\":{},\"format\":{},\"hasArtwork\":{},\"replayGainDb\":{:.3}}}",
                 escape_json(&meta.title),
                 escape_json(&meta.artist),
                 escape_json(&meta.album),
@@ -235,7 +370,8 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_scanAudioFi
                 meta.bitrate,
                 meta.sample_rate,
                 escape_json(&meta.format),
-                meta.has_artwork
+                meta.has_artwork,
+                meta.replay_gain_db
             );
             match env.new_string(json) {
                 Ok(js) => js.into_raw(),
@@ -253,7 +389,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_extractArtw
     _class: JClass,
     path: JString,
 ) -> jni::sys::jbyteArray {
-    if path.is_null() { return std::ptr::null_mut(); }
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let path_str: String = match env.get_string(&path) {
             Ok(js) => js.into(),
@@ -283,7 +421,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_extractLyri
     _class: JClass,
     path: JString,
 ) -> jni::sys::jstring {
-    if path.is_null() { return std::ptr::null_mut(); }
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let path_str: String = match env.get_string(&path) {
             Ok(js) => js.into(),
@@ -310,7 +450,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_writeAudioT
     artist: JString,
     album: JString,
 ) -> jboolean {
-    if path.is_null() { return 0; }
+    if path.is_null() {
+        return 0;
+    }
     catch_panic_or!(0, {
         let path_str: String = match env.get_string(&path) { Ok(s) => s.into(), Err(_) => return 0 };
         let title_str: String = match env.get_string(&title) { Ok(s) => s.into(), Err(_) => String::new() };
@@ -318,6 +460,27 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_writeAudioT
         let album_str: String = match env.get_string(&album) { Ok(s) => s.into(), Err(_) => String::new() };
 
         if scanner::write_tags(&path_str, &title_str, &artist_str, &album_str) { 1 } else { 0 }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_writeAudioTagsFd(
+    mut env: JNIEnv,
+    _class: JClass,
+    fd: jint,
+    title: JString,
+    artist: JString,
+    album: JString,
+) -> jboolean {
+    if fd < 0 {
+        return 0;
+    }
+    catch_panic_or!(0, {
+        let title_str: String = match env.get_string(&title) { Ok(s) => s.into(), Err(_) => String::new() };
+        let artist_str: String = match env.get_string(&artist) { Ok(s) => s.into(), Err(_) => String::new() };
+        let album_str: String = match env.get_string(&album) { Ok(s) => s.into(), Err(_) => String::new() };
+
+        if scanner::write_tags_to_fd(fd, &title_str, &artist_str, &album_str) { 1 } else { 0 }
     })
 }
 
@@ -351,7 +514,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_searchIndex
     artists: JObjectArray,
     albums: JObjectArray,
 ) {
-    if ids.is_null() || titles.is_null() || artists.is_null() || albums.is_null() { return; }
+    if ids.is_null() || titles.is_null() || artists.is_null() || albums.is_null() {
+        return;
+    }
     catch_panic_or!((), {
         let count = match env.get_array_length(&ids) {
             Ok(c) => c as usize,
@@ -365,9 +530,7 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_searchIndex
 
         let mut items = Vec::with_capacity(count);
 
-        for i in 0..count {
-            let id = id_buf[i];
-
+        for (i, &id) in id_buf.iter().enumerate() {
             let title = match env.get_object_array_element(&titles, i as i32) {
                 Ok(o) if !o.is_null() => {
                     let js = JString::from(o);
@@ -410,7 +573,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_searchIndex
         env.new_long_array(0).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut())
     };
 
-    if query.is_null() { return empty_array(&mut env); }
+    if query.is_null() {
+        return empty_array(&mut env);
+    }
 
     catch_panic_or!(empty_array(&mut env), {
         let q_str: String = match env.get_string(&query) {
@@ -471,7 +636,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_computeSpec
     samples: JFloatArray,
     band_count: jint,
 ) -> jni::sys::jfloatArray {
-    if samples.is_null() || band_count <= 0 { return std::ptr::null_mut(); }
+    if samples.is_null() || band_count <= 0 {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let len = match env.get_array_length(&samples) {
             Ok(l) => l as usize,
@@ -505,28 +672,51 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_computeSpec
     is_float: jboolean,
     band_count: jint,
 ) -> jni::sys::jfloatArray {
+    compute_spectrum_direct_impl(env, buffer_obj, byte_offset, byte_length, is_float, band_count, 44_100, 2)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_computeSpectrumDirectBufferEx(
+    env: JNIEnv,
+    _class: JClass,
+    buffer_obj: JByteBuffer,
+    byte_offset: jint,
+    byte_length: jint,
+    is_float: jboolean,
+    band_count: jint,
+    sample_rate: jint,
+    channels: jint,
+) -> jni::sys::jfloatArray {
+    compute_spectrum_direct_impl(env, buffer_obj, byte_offset, byte_length, is_float, band_count, sample_rate, channels)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_spectrum_direct_impl(
+    env: JNIEnv,
+    buffer_obj: JByteBuffer,
+    byte_offset: jint,
+    byte_length: jint,
+    is_float: jboolean,
+    band_count: jint,
+    sample_rate: jint,
+    channels: jint,
+) -> jni::sys::jfloatArray {
     if buffer_obj.is_null() || byte_length <= 0 || byte_offset < 0 || band_count <= 0 {
         return std::ptr::null_mut();
     }
 
     catch_panic_or!(std::ptr::null_mut(), {
-        let capacity = match env.get_direct_buffer_capacity(&buffer_obj) {
-            Ok(c) => c,
-            Err(_) => return std::ptr::null_mut(),
+        let Ok(capacity) = env.get_direct_buffer_capacity(&buffer_obj) else {
+            return std::ptr::null_mut();
         };
-
         let offset = byte_offset as usize;
         let length = byte_length as usize;
-
         if offset + length > capacity {
             return std::ptr::null_mut();
         }
-
-        let buffer_address = match env.get_direct_buffer_address(&buffer_obj) {
-            Ok(addr) => addr,
-            Err(_) => return std::ptr::null_mut(),
+        let Ok(buffer_address) = env.get_direct_buffer_address(&buffer_obj) else {
+            return std::ptr::null_mut();
         };
-
         if buffer_address.is_null() {
             return std::ptr::null_mut();
         }
@@ -537,6 +727,8 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_computeSpec
             length,
             is_float != 0,
             band_count as usize,
+            sample_rate.max(8_000) as f32,
+            channels.max(1) as usize,
         );
 
         match env.new_float_array(bands.len() as i32) {
@@ -557,7 +749,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_computeWave
     is_float: jboolean,
     points: jint,
 ) -> jni::sys::jfloatArray {
-    if pcm_data.is_null() || points <= 0 { return std::ptr::null_mut(); }
+    if pcm_data.is_null() || points <= 0 {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let len = match env.get_array_length(&pcm_data) {
             Ok(l) => l as usize,
@@ -595,7 +789,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_parseLrc(
     _class: JClass,
     lrc_text: JString,
 ) -> jni::sys::jstring {
-    if lrc_text.is_null() { return std::ptr::null_mut(); }
+    if lrc_text.is_null() {
+        return std::ptr::null_mut();
+    }
     catch_panic_or!(std::ptr::null_mut(), {
         let text_str: String = match env.get_string(&lrc_text) {
             Ok(s) => s.into(),
@@ -626,7 +822,9 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_findActiveL
     timestamps: JLongArray,
     position_ms: jlong,
 ) -> jint {
-    if timestamps.is_null() { return -1; }
+    if timestamps.is_null() {
+        return -1;
+    }
     catch_panic_or!(-1, {
         let len = match env.get_array_length(&timestamps) {
             Ok(l) => l as usize,

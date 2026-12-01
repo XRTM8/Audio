@@ -327,6 +327,7 @@ class MusicController(
                     queue = playlist
                 )
             }
+            persistQueue()
             return
         }
 
@@ -425,8 +426,9 @@ class MusicController(
         if (crossfadeSec > 0 && controller.isPlaying) {
             fadeJob?.cancel()
             fadeJob = coroutineScope.launch(Dispatchers.Main) {
-                val steps = 6
-                val stepDelay = 25L // 150ms fade
+                val steps = 8
+                val halfDurationMs = (crossfadeSec * 250L).coerceIn(200L, 1500L)
+                val stepDelay = halfDurationMs / steps
                 for (i in (steps - 1) downTo 0) {
                     delay(stepDelay)
                     controller.volume = (i / steps.toFloat())
@@ -446,9 +448,8 @@ class MusicController(
     private fun executeSkipNext() {
         val controller = mediaController ?: return
         val queue = currentPlaylistSongs
-        val currentIndex = controller.currentMediaItemIndex
-        val nextIndex = if (controller.hasNextMediaItem()) {
-            currentIndex + 1
+        val nextIndex = if (controller.nextMediaItemIndex != androidx.media3.common.C.INDEX_UNSET) {
+            controller.nextMediaItemIndex
         } else if (controller.mediaItemCount > 0) {
             0
         } else -1
@@ -458,7 +459,7 @@ class MusicController(
             _playbackState.update {
                 it.copy(
                     currentSong = nextSong,
-                    isPlaying = true,
+                    isPlaying = controller.playWhenReady,
                     durationMs = nextSong.durationMs
                 )
             }
@@ -504,9 +505,8 @@ class MusicController(
             _position.value = 0L
         } else {
             val queue = currentPlaylistSongs
-            val currentIndex = controller.currentMediaItemIndex
-            val prevIndex = if (controller.hasPreviousMediaItem()) {
-                currentIndex - 1
+            val prevIndex = if (controller.previousMediaItemIndex != androidx.media3.common.C.INDEX_UNSET) {
+                controller.previousMediaItemIndex
             } else 0
 
             if (prevIndex in queue.indices) {
@@ -514,7 +514,7 @@ class MusicController(
                 _playbackState.update {
                     it.copy(
                         currentSong = prevSong,
-                        isPlaying = true,
+                        isPlaying = controller.playWhenReady,
                         durationMs = prevSong.durationMs
                     )
                 }
@@ -586,6 +586,7 @@ class MusicController(
 
         controller.addMediaItem(targetIndex, song.toMediaItem())
         _playbackState.update { it.copy(queue = updated) }
+        persistQueue()
     }
 
     fun addToQueue(song: Song) {
@@ -596,6 +597,7 @@ class MusicController(
 
         controller.addMediaItem(song.toMediaItem())
         _playbackState.update { it.copy(queue = updated) }
+        persistQueue()
     }
 
     fun addAllToQueue(songs: List<Song>) {
@@ -651,6 +653,7 @@ class MusicController(
 
         controller.removeMediaItem(index)
         _playbackState.update { it.copy(queue = updated) }
+        persistQueue()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -664,6 +667,7 @@ class MusicController(
 
         controller.moveMediaItem(fromIndex, toIndex)
         _playbackState.update { it.copy(queue = updated) }
+        persistQueue()
     }
 
     fun playQueueIndex(index: Int) {

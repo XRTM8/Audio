@@ -96,7 +96,7 @@ fun PermissionScreen(
             Spacer(modifier = Modifier.height(28.dp))
 
             Text(
-                text = "Welcome to Otium Audio",
+                text = stringResource(R.string.welcome_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,

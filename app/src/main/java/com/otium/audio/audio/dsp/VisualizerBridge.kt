@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * High-performance, zero-overhead visualizer bridge.
@@ -36,65 +37,100 @@ object VisualizerBridge {
     /** Controls whether audio samples and FFT analysis run; false when screen is off or app backgrounded */
     @Volatile var isUiVisible: Boolean = false
 
-    // Lock-free double-buffered audio snapshot for visualizer worker
-    private val snapshotBufferA = FloatArray(512)
-    private val snapshotBufferB = FloatArray(512)
-    @Volatile private var activeBuffer = snapshotBufferA
-    @Volatile private var pendingBuffer = snapshotBufferB
+    // Double-buffered direct ByteBuffer snapshot for lock-free downmixed spectrum analysis
+    private const val SNAPSHOT_SAMPLES = 1024
+    private val snapshotBufferA = FloatArray(SNAPSHOT_SAMPLES)
+    private val snapshotBufferB = FloatArray(SNAPSHOT_SAMPLES)
+    private val pendingRef = AtomicReference(snapshotBufferA)
+    private val activeRef = AtomicReference(snapshotBufferB)
+    @Volatile private var pendingCount = 0
     @Volatile private var hasPendingSamples = false
     @Volatile private var activeEnginePtr = 0L
+    @Volatile private var activeSampleRate = 44_100
 
     private val scratchPeaks = FloatArray(4)
     private var workerJob: Job? = null
 
     /**
      * Called strictly from real-time audio thread.
-     * Takes ~0.001ms. Never blocks, never calls JNI FFT, never allocates objects.
-     * Bypassed immediately with zero copy when screen is off or app is in background.
+     * Downmixes interleaved channels cleanly to mono without heap allocations.
      */
-    fun postSamples(buffer: ByteBuffer, isFloat: Boolean, byteLength: Int, enginePtr: Long) {
+    fun postSamples(
+        buffer: ByteBuffer,
+        isFloat: Boolean,
+        byteLength: Int,
+        enginePtr: Long,
+        channels: Int = 2,
+        sampleRateHz: Int = 44_100
+    ) {
         if (!isUiVisible) return
-        val count = if (isFloat) (byteLength / 4).coerceAtMost(512) else (byteLength / 2).coerceAtMost(512)
-        if (count < 64) return
+        val ch = channels.coerceAtLeast(1)
+        val bytesPerSample = if (isFloat) 4 else 2
+        val totalFrames = byteLength / (bytesPerSample * ch)
+        val count = totalFrames.coerceAtMost(SNAPSHOT_SAMPLES)
+        if (count < 32) return
 
-        val target = pendingBuffer
+        val target = pendingRef.get()
         val origPos = buffer.position()
-        if (isFloat) {
-            for (i in 0 until count) {
-                target[i] = buffer.getFloat(origPos + i * 4)
+        if (ch == 2) {
+            if (isFloat) {
+                for (i in 0 until count) {
+                    val base = origPos + i * 8
+                    target[i] = (buffer.getFloat(base) + buffer.getFloat(base + 4)) * 0.5f
+                }
+            } else {
+                for (i in 0 until count) {
+                    val base = origPos + i * 4
+                    target[i] = (buffer.getShort(base) + buffer.getShort(base + 2)) / 65536.0f
+                }
             }
         } else {
-            for (i in 0 until count) {
-                target[i] = buffer.getShort(origPos + i * 2) / 32768.0f
+            val invCh = 1.0f / ch
+            if (isFloat) {
+                for (i in 0 until count) {
+                    var sum = 0f
+                    val frameBase = origPos + i * ch * 4
+                    for (c in 0 until ch) {
+                        sum += buffer.getFloat(frameBase + c * 4)
+                    }
+                    target[i] = sum * invCh
+                }
+            } else {
+                for (i in 0 until count) {
+                    var sum = 0f
+                    val frameBase = origPos + i * ch * 2
+                    for (c in 0 until ch) {
+                        sum += buffer.getShort(frameBase + c * 2) / 32768.0f
+                    }
+                    target[i] = sum * invCh
+                }
             }
         }
-        activeEnginePtr = enginePtr
 
-        // Atomic buffer swap
-        val temp = activeBuffer
-        activeBuffer = target
-        pendingBuffer = temp
+        pendingCount = count
+        activeEnginePtr = enginePtr
+        activeSampleRate = sampleRateHz
+
+        val oldActive = activeRef.getAndSet(target)
+        pendingRef.set(oldActive)
         hasPendingSamples = true
     }
 
-    /**
-     * Dedicated background worker running at 60Hz on Dispatchers.Default.
-     * Keeps all FFT and JNI metering strictly off the audio thread.
-     * Enters deep sleep when UI is not visible (screen off / app in background) to save battery.
-     */
     fun startWorker(scope: CoroutineScope) {
         if (workerJob?.isActive == true) return
         workerJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
                 if (!isUiVisible || !hasPendingSamples) {
-                    delay(120L) // Sleep deeply when playback is paused or UI is hidden
+                    delay(120L)
                     continue
                 }
-                delay(16L) // 60 FPS sub-frame sync during active playback & visible UI
+                delay(16L)
                 if (hasPendingSamples && isUiVisible) {
                     hasPendingSamples = false
-                    val samples = activeBuffer
-                    val bands = NativeAudioDsp.analyzeSpectrum(samples, 16)
+                    val samples = activeRef.get()
+                    val count = pendingCount
+                    val slice = if (count == samples.size) samples else samples.copyOf(count)
+                    val bands = NativeAudioDsp.analyzeSpectrum(slice, 16)
                     if (bands != null) {
                         updateBands(bands)
                     }
