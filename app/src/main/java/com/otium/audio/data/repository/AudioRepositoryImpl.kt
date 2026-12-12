@@ -72,19 +72,17 @@ class AudioRepositoryImpl(
     private val songs = MutableStateFlow<List<Song>>(emptyList())
     private val favoriteIds = MutableStateFlow<Set<Long>>(emptySet())
     private val stale = MutableStateFlow(false)
-    private val songDateModifiedMap = HashMap<Long, Long>()
+    private val songDateModifiedMap = java.util.concurrent.ConcurrentHashMap<Long, Long>()
 
-    @Volatile private var cachedSongsList: List<Song>? = null
-    @Volatile private var cachedSongsMap: Map<Long, Song>? = null
+    @Volatile private var cachedSongsPair: Pair<List<Song>, Map<Long, Song>>? = null
 
     private fun getSongsByIdMap(list: List<Song>): Map<Long, Song> {
-        val cached = cachedSongsMap
-        if (cached != null && list === cachedSongsList) {
-            return cached
+        val cached = cachedSongsPair
+        if (cached != null && cached.first === list) {
+            return cached.second
         }
         val map = list.associateBy { it.id }
-        cachedSongsList = list
-        cachedSongsMap = map
+        cachedSongsPair = list to map
         return map
     }
 
@@ -144,8 +142,14 @@ class AudioRepositoryImpl(
                         }
                     }
                 }
-                if (validIds.isNotEmpty() && validIds.size <= 900) {
-                    runCatching { audioDao.pruneTrackMetadata(validIds) }
+                if (validIds.isNotEmpty()) {
+                    runCatching {
+                        val existingIds = audioDao.getAllTrackMetadataIds()
+                        val staleIds = existingIds.filter { it !in validIdSet }
+                        staleIds.chunked(500).forEach { chunk ->
+                            audioDao.deleteTrackMetadataByIds(chunk)
+                        }
+                    }
                 }
 
                 val cachedMeta = runCatching {
@@ -486,7 +490,12 @@ class AudioRepositoryImpl(
             false
         }
 
-        if (updatedInMediaStore || tagWriteSuccess) {
+        val overallSuccess = if (NativeAudioDsp.isAvailable) {
+            tagWriteSuccess && updatedInMediaStore
+        } else {
+            updatedInMediaStore
+        }
+        if (overallSuccess) {
             runCatching {
                 NativeAudioDsp.searchIndexAddOrUpdate(songId, title, artist, album)
             }
@@ -785,7 +794,7 @@ class AudioRepositoryImpl(
                     val duration = c.getLong(durationCol)
                     val title = c.getString(titleCol) ?: UNKNOWN_TITLE
 
-                    if (isVoiceNoteOrJunkAudio(path, title, duration)) {
+                    if (isVoiceNoteOrJunkAudio(path, title, duration, effectiveMinMs)) {
                         continue
                     }
                     if (blacklisted.isNotEmpty() && path.isNotBlank()) {
@@ -876,7 +885,12 @@ class AudioRepositoryImpl(
         val SORT_ORDER = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         val ALBUM_ART_URI: Uri = Uri.parse("content://media/external/audio/albumart")
 
-        fun isVoiceNoteOrJunkAudio(path: String, title: String, durationMs: Long): Boolean {
+        fun isVoiceNoteOrJunkAudio(
+            path: String,
+            title: String,
+            durationMs: Long,
+            minDurationMs: Long = MIN_DURATION_MS
+        ): Boolean {
             if (path.isEmpty()) return false
             val p = path.lowercase()
             val t = title.lowercase()
@@ -919,7 +933,7 @@ class AudioRepositoryImpl(
                 return true
             }
 
-            if (durationMs < 3_000L) {
+            if (durationMs < minDurationMs) {
                 return true
             }
 

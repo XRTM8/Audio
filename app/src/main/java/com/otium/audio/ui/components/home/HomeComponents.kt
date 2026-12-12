@@ -120,11 +120,11 @@ private fun TopBarActionButton(
                 scaleX = btnScale
                 scaleY = btnScale
             }
-            .size(38.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(bg)
             .border(
-                width = 0.75.dp,
+                width = 1.dp,
                 color = border,
                 shape = CircleShape
             )
@@ -189,46 +189,26 @@ fun HomeTopBar(
             modifier = Modifier.weight(1f, fill = false)
         )
 
-        // Clutter-free unified studio control cluster
+        // Clean ZOETX-style control cluster (3 essential actions)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Dark / Light Mode Switcher ("ايقونة بالاعلى تحويل بين الوضع المظلم والنهاري")
-            TopBarActionButton(
-                icon = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                contentDescription = if (isDarkMode) "التبديل إلى الوضع النهاري" else "التبديل إلى الوضع المظلم",
-                onClick = onToggleDarkMode
-            )
-
-            // 2. Batch selection mode
             TopBarActionButton(
                 icon = Icons.Default.Check,
-                contentDescription = "Selection Mode",
+                contentDescription = "تحديد متعدد",
                 onClick = onStartSelection
             )
 
-            // 3. Sort order sheet
             TopBarActionButton(
                 icon = Icons.AutoMirrored.Filled.Sort,
-                contentDescription = "Sort",
+                contentDescription = "فرز",
                 onClick = onOpenSort
             )
 
-            // 4. Audio Equalizer (with active glow detent)
-            TopBarActionButton(
-                icon = Icons.Default.Equalizer,
-                contentDescription = "Equalizer",
-                onClick = onOpenEqualizer,
-                isActive = isEqualizerEnabled,
-                showIndicatorDot = isEqualizerEnabled,
-                indicatorColor = AccentGold
-            )
-
-            // 5. Application settings (shows indicator dot if update is ready)
             TopBarActionButton(
                 icon = Icons.Default.Settings,
-                contentDescription = "Settings",
+                contentDescription = "الإعدادات",
                 onClick = onOpenSettings,
                 showIndicatorDot = availableUpdate != null,
                 indicatorColor = AccentGold
@@ -419,7 +399,7 @@ fun HomeSearchBar(
 @Composable
 fun HomeFilterPills(
     selectedTab: LibraryTab,
-    counts: List<Int>,
+    isLibrarySection: Boolean,
     onTabSelected: (LibraryTab) -> Unit,
     haptic: HapticFeedback,
     modifier: Modifier = Modifier
@@ -432,25 +412,27 @@ fun HomeFilterPills(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val filterPills = remember(counts) {
-            listOf(
-                Triple(LibraryTab.TRACKS, "جميع المقاطع", counts.getOrElse(0) { 0 }),
-                Triple(LibraryTab.ARTISTS, "الفنانين", counts.getOrElse(1) { 0 }),
-                Triple(LibraryTab.ALBUMS, "الألبومات", counts.getOrElse(2) { 0 }),
-                Triple(LibraryTab.FAVORITES, "المفضلة", counts.getOrElse(3) { 0 }),
-                Triple(LibraryTab.WEEKLY_ROTATION, "التدوير الأسبوعي", counts.getOrElse(4) { 0 }),
-                Triple(LibraryTab.FORGOTTEN_GEMS, "جواهر منسية", counts.getOrElse(5) { 0 }),
-                Triple(LibraryTab.FOLDERS, "المجلدات", counts.getOrElse(6) { 0 }),
-                Triple(LibraryTab.RECENTLY_ADDED, "المضافة حديثاً", counts.getOrElse(7) { 0 }),
-                Triple(LibraryTab.PLAYLISTS, "قوائم التشغيل", counts.getOrElse(8) { 0 }),
-                Triple(LibraryTab.MOST_PLAYED, "الأكثر استماعاً", counts.getOrElse(9) { 0 }),
-                Triple(LibraryTab.HISTORY, "سجل التشغيل", counts.getOrElse(10) { 0 })
-            )
+        val filterPills = remember(isLibrarySection) {
+            if (isLibrarySection) {
+                listOf(
+                    LibraryTab.ARTISTS to "الفنانين",
+                    LibraryTab.ALBUMS to "الألبومات",
+                    LibraryTab.PLAYLISTS to "قوائم التشغيل",
+                    LibraryTab.FOLDERS to "المجلدات"
+                )
+            } else {
+                listOf(
+                    LibraryTab.TRACKS to "الكل",
+                    LibraryTab.FAVORITES to "المفضلة",
+                    LibraryTab.RECENTLY_ADDED to "المضافة حديثاً",
+                    LibraryTab.MOST_PLAYED to "الأكثر استماعاً"
+                )
+            }
         }
 
         val isDark = LocalOtiumColors.current.isDark
 
-        filterPills.forEach { (tab, label, _) ->
+        filterPills.forEach { (tab, label) ->
             val isSelected = selectedTab == tab
 
             val pillBg by animateColorAsState(

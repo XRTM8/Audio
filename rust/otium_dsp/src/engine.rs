@@ -394,8 +394,8 @@ impl OtiumDspEngine {
 
                 let d_l = next_tpdf_dither(&mut self.dither_prng);
                 let d_r = next_tpdf_dither(&mut self.dither_prng);
-                samples[f * 2] = ((l.clamp(-1.0, 1.0) * 32767.0) + d_l).clamp(-32768.0, 32767.0) as i16;
-                samples[f * 2 + 1] = ((r.clamp(-1.0, 1.0) * 32767.0) + d_r).clamp(-32768.0, 32767.0) as i16;
+                samples[f * 2] = ((l.clamp(-1.0, 1.0) * 32767.0) + d_l).round().clamp(-32768.0, 32767.0) as i16;
+                samples[f * 2 + 1] = ((r.clamp(-1.0, 1.0) * 32767.0) + d_r).round().clamp(-32768.0, 32767.0) as i16;
             }
         } else {
             for f in 0..frames {
@@ -406,7 +406,7 @@ impl OtiumDspEngine {
                     let in_s = samples[idx] as f32 / 32768.0;
                     let out = self.process_single_channel_sample(in_s, ch, pre_gain, fade);
                     let d = next_tpdf_dither(&mut self.dither_prng);
-                    samples[idx] = ((out.clamp(-1.0, 1.0) * 32767.0) + d).clamp(-32768.0, 32767.0) as i16;
+                    samples[idx] = ((out.clamp(-1.0, 1.0) * 32767.0) + d).round().clamp(-32768.0, 32767.0) as i16;
 
                     if ch == 0 {
                         let a = out.abs();

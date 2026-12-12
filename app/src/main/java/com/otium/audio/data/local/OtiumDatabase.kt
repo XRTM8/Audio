@@ -60,7 +60,6 @@ abstract class OtiumDatabase : RoomDatabase() {
                     "otium_audio.db"
                 )
                     .addMigrations(MIGRATION_3_4)
-                    .fallbackToDestructiveMigrationFrom(1, 2)
                     .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

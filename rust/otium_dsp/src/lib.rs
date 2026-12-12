@@ -64,7 +64,7 @@ impl SafeDspHandle {
     }
 
     fn process_buffer(&self, ptr: *mut u8, len: usize, is_float: bool, channels: usize) {
-        let Ok(_audio_guard) = self.audio_lock.lock() else {
+        let Ok(_audio_guard) = self.audio_lock.try_lock() else {
             return;
         };
         let engine = unsafe { &mut *self.engine.get() };
@@ -84,13 +84,13 @@ impl SafeDspHandle {
         unsafe {
             if is_float {
                 let float_samples = len / 4;
-                if float_samples > 0 {
+                if float_samples > 0 && (ptr as usize) % std::mem::align_of::<f32>() == 0 {
                     let slice = std::slice::from_raw_parts_mut(ptr as *mut f32, float_samples);
                     engine.process_interleaved_float_channels(slice, channels);
                 }
             } else {
                 let pcm16_samples = len / 2;
-                if pcm16_samples > 0 {
+                if pcm16_samples > 0 && (ptr as usize) % std::mem::align_of::<i16>() == 0 {
                     let slice = std::slice::from_raw_parts_mut(ptr as *mut i16, pcm16_samples);
                     engine.process_interleaved_pcm16_channels(slice, channels);
                 }
@@ -194,7 +194,11 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_setParamete
 
         let mut gains = [0.0_f32; 10];
         if !band_gains_db.is_null() {
-            let _ = env.get_float_array_region(&band_gains_db, 0, &mut gains);
+            if let Ok(len) = env.get_array_length(&band_gains_db) {
+                if len >= 10 {
+                    let _ = env.get_float_array_region(&band_gains_db, 0, &mut gains);
+                }
+            }
         }
 
         handle.update_params(|p| {
@@ -281,7 +285,10 @@ fn process_direct_buffer_impl(
         };
         let offset = byte_offset as usize;
         let length = byte_length as usize;
-        if offset + length > capacity {
+        let Some(end) = offset.checked_add(length) else {
+            return;
+        };
+        if end > capacity {
             return;
         }
         let Ok(buffer_address) = env.get_direct_buffer_address(&buffer_obj) else {
@@ -494,6 +501,10 @@ fn escape_json(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             _ => out.push(c),
         }
     }
@@ -531,29 +542,35 @@ pub extern "system" fn Java_com_otium_audio_audio_dsp_NativeAudioDsp_searchIndex
         let mut items = Vec::with_capacity(count);
 
         for (i, &id) in id_buf.iter().enumerate() {
-            let title = match env.get_object_array_element(&titles, i as i32) {
-                Ok(o) if !o.is_null() => {
-                    let js = JString::from(o);
-                    env.get_string(&js).map(|s| s.into()).unwrap_or_default()
-                }
-                _ => String::new(),
-            };
+            let (title, artist, album) = env
+                .with_local_frame(16, |env| -> jni::errors::Result<(String, String, String)> {
+                    let title = match env.get_object_array_element(&titles, i as i32) {
+                        Ok(o) if !o.is_null() => {
+                            let js = JString::from(o);
+                            env.get_string(&js).map(|s| s.into()).unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    };
 
-            let artist = match env.get_object_array_element(&artists, i as i32) {
-                Ok(o) if !o.is_null() => {
-                    let js = JString::from(o);
-                    env.get_string(&js).map(|s| s.into()).unwrap_or_default()
-                }
-                _ => String::new(),
-            };
+                    let artist = match env.get_object_array_element(&artists, i as i32) {
+                        Ok(o) if !o.is_null() => {
+                            let js = JString::from(o);
+                            env.get_string(&js).map(|s| s.into()).unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    };
 
-            let album = match env.get_object_array_element(&albums, i as i32) {
-                Ok(o) if !o.is_null() => {
-                    let js = JString::from(o);
-                    env.get_string(&js).map(|s| s.into()).unwrap_or_default()
-                }
-                _ => String::new(),
-            };
+                    let album = match env.get_object_array_element(&albums, i as i32) {
+                        Ok(o) if !o.is_null() => {
+                            let js = JString::from(o);
+                            env.get_string(&js).map(|s| s.into()).unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    };
+
+                    Ok((title, artist, album))
+                })
+                .unwrap_or_default();
 
             items.push(search::SearchItem::new(id, &title, &artist, &album));
         }
@@ -711,7 +728,10 @@ fn compute_spectrum_direct_impl(
         };
         let offset = byte_offset as usize;
         let length = byte_length as usize;
-        if offset + length > capacity {
+        let Some(end) = offset.checked_add(length) else {
+            return std::ptr::null_mut();
+        };
+        if end > capacity {
             return std::ptr::null_mut();
         }
         let Ok(buffer_address) = env.get_direct_buffer_address(&buffer_obj) else {

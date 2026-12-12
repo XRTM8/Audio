@@ -20,13 +20,11 @@ class PlaybackPersistence(private val context: Context) {
     }
 
     fun saveIndex(index: Int, sync: Boolean = false) {
-        val editor = prefs.edit().putInt(KEY_INDEX, index)
-        if (sync) editor.commit() else editor.apply()
+        prefs.edit().putInt(KEY_INDEX, index).apply()
     }
 
     fun savePosition(positionMs: Long, sync: Boolean = false) {
-        val editor = prefs.edit().putLong(KEY_POSITION, positionMs)
-        if (sync) editor.commit() else editor.apply()
+        prefs.edit().putLong(KEY_POSITION, positionMs).apply()
     }
 
     fun saveSkipSilence(enabled: Boolean) {
@@ -57,7 +55,8 @@ class PlaybackPersistence(private val context: Context) {
         prefs.edit().putStringSet(KEY_BLACKLISTED_FOLDERS, folders).apply()
     }
 
-    fun getBlacklistedFolders(): Set<String> = prefs.getStringSet(KEY_BLACKLISTED_FOLDERS, emptySet()) ?: emptySet()
+    fun getBlacklistedFolders(): Set<String> =
+        prefs.getStringSet(KEY_BLACKLISTED_FOLDERS, emptySet())?.toSet() ?: emptySet()
 
     fun saveSortOrder(order: com.otium.audio.data.model.SortOrder) {
         prefs.edit().putString(KEY_SORT_ORDER, order.name).apply()

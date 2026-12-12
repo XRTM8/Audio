@@ -6,41 +6,41 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Otium Audio — Athar Luxury Visual Identity (Pure AMOLED & Velvet Burgundy)
-// 1. Dark Theme: Pure AMOLED Black (#000000) with deep studio surfaces (#0A0B0E / #14151B) and Velvet Burgundy (#9E1B42).
-// 2. Light Theme: Pure AMOLED White (#FFFFFF) with crisp obsidian ink (#0F1014) and Deep Royal Burgundy (#72142B).
+// Otium Audio — ZOETX-Inspired Pure OLED Monochrome Visual Identity
+// 1. Dark Theme: Pure OLED Black (#000000) with crisp surfaces (#0A0A0A / #161616) and #222222 hairline borders.
+// 2. Light Theme: Pure AMOLED White (#FFFFFF) with crisp obsidian ink (#0F1014).
 
 // ==========================================
-// ATHAR DESIGN TOKENS
+// DESIGN TOKENS
 // ==========================================
 val AmoledBlack = Color(0xFF000000)
-val StudioBackground = Color(0xFF0A0B0E)
-val StudioSurface = Color(0xFF14151B)
-val StudioSurfaceElevated = Color(0xFF1E2028)
-val StudioSurfaceActive = Color(0xFF282A36)
+val StudioBackground = Color(0xFF0A0A0A)
+val StudioSurface = Color(0xFF161616)
+val StudioSurfaceElevated = Color(0xFF1C1C1E)
+val StudioSurfaceActive = Color(0xFF242426)
 
 val AmoledWhite = Color(0xFFFFFFFF)
 val WhiteSurface = Color(0xFFF6F7F9)
 val WhiteSurfaceElevated = Color(0xFFECEEF2)
 val WhiteSurfaceActive = Color(0xFFDFE2E8)
 
-val PureWhite = Color(0xFFF5F6F8)
-val MutedWhite = Color(0xFFA1A3AF)
-val SubtleGray = Color(0xFF636674)
+val PureWhite = Color(0xFFF5F5F5)
+val MutedWhite = Color(0xFF8E8E93)
+val SubtleGray = Color(0xFF636366)
 
 val DarkText = Color(0xFF0F1014)
 val DarkTextMuted = Color(0xFF5A606E)
 val DarkTextSubtle = Color(0xFF8B92A0)
 
-val BurgundyAccent = Color(0xFF9E1B42)
-val BurgundyDeep = Color(0xFF72142B)
-val BurgundyWarm = Color(0xFF8B1538)
-val BurgundyCrimson = Color(0xFFE02447)
-val BurgundyMuted = Color(0x249E1B42)
-val BurgundyBorderActive = Color(0x669E1B42)
+val BurgundyAccent = Color(0xFFFFFFFF)
+val BurgundyDeep = Color(0xFF0F1014)
+val BurgundyWarm = Color(0xFFE0E0E0)
+val BurgundyCrimson = Color(0xFFFFFFFF)
+val BurgundyMuted = Color(0x1FFFFFFF)
+val BurgundyBorderActive = Color(0x4DFFFFFF)
 
-val StudioBorder = Color(0x14FFFFFF)
-val StudioBorderSubtle = Color(0x24FFFFFF)
+val StudioBorder = Color(0xFF222222)
+val StudioBorderSubtle = Color(0xFF2C2C2E)
 val WhiteBorder = Color(0x1F000000)
 val WhiteBorderSubtle = Color(0x14000000)
 
@@ -72,27 +72,27 @@ data class OtiumThemeColors(
 
 // ── Dark Mode: Pure AMOLED Black & Velvet Burgundy Luxury ───────────────────
 val DarkOtiumColors = OtiumThemeColors(
-    surface = AmoledBlack,                    // Pure AMOLED Black (#000000)
-    surfaceVariant = StudioSurface,           // Card & panel surface (#14151B)
-    surfaceContainer = StudioSurface,         // Container surface (#14151B)
-    surfaceElevated = StudioSurfaceElevated,  // Elevated interactive fill (#1E2028)
-    sheetBackground = StudioBackground,       // Deep studio background (#0A0B0E)
-    sheetCard = StudioSurface,                // Elevated grouped cards inside sheets
-    sheetCardBorder = StudioBorder,           // Crisp hairline border (8%)
-    sheetScrim = Color(0xD90A0B0E),           // 85% deep studio scrim
-    cardBorder = StudioBorder,                // Crisp hairline border (8%)
-    textPrimary = PureWhite,                  // Primary text (#F5F6F8)
-    textSecondary = MutedWhite,               // Secondary labels (#A1A3AF)
-    textTertiary = SubtleGray,                // Tertiary & hints (#636674)
-    accentTitaniumWhite = PureWhite,          // High-contrast platinum white
-    accentTitaniumLight = Color(0xFFE6E8EE),
-    accentTitaniumMuted = Color(0x33F5F6F8),
+    surface = AmoledBlack,                    // Pure OLED Black (#000000)
+    surfaceVariant = StudioSurface,           // Card & panel surface (#161616)
+    surfaceContainer = StudioBackground,      // Container surface (#0A0A0A)
+    surfaceElevated = StudioSurfaceElevated,  // Elevated interactive fill (#1C1C1E)
+    sheetBackground = StudioBackground,       // Deep OLED sheet background (#0A0A0A)
+    sheetCard = StudioSurface,                // Elevated grouped cards inside sheets (#161616)
+    sheetCardBorder = StudioBorder,           // Crisp 1dp border (#222222)
+    sheetScrim = Color(0xD9000000),           // 85% pure black scrim
+    cardBorder = StudioBorder,                // Crisp 1dp border (#222222)
+    textPrimary = PureWhite,                  // Primary text (#F5F5F5)
+    textSecondary = MutedWhite,               // Secondary labels (#8E8E93)
+    textTertiary = SubtleGray,                // Tertiary & hints (#636366)
+    accentTitaniumWhite = Color(0xFFFFFFFF),  // Pure white primary accent
+    accentTitaniumLight = Color(0xFFE0E0E0),
+    accentTitaniumMuted = Color(0x26FFFFFF),
     accentTitaniumDim = SubtleGray,
-    accentCyan = BurgundyCrimson,             // Vibrant crimson highlight (#E02447)
-    accentGold = BurgundyAccent,              // Velvet Burgundy (#9E1B42)
+    accentCyan = Color(0xFFE0E0E0),
+    accentGold = Color(0xFFFFFFFF),
     searchHighlightAmber = Color(0xFFFFB800),
-    glassSheen = Color(0x14FFFFFF),
-    glassScrim = Color(0xD90A0B0E),
+    glassSheen = Color(0x0DFFFFFF),
+    glassScrim = Color(0xD9000000),
     isDark = true
 )
 

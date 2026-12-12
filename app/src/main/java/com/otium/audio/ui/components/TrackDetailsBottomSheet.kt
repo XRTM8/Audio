@@ -311,7 +311,7 @@ fun TrackDetailsBottomSheet(
                     )
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
-                    val bitrateText = if (d != null && d.bitrateKbps > 0) "${d.bitrateKbps} kbps" else "معالجة متغيرة (VBR)"
+                    val bitrateText = if (d != null && d.bitrateKbps > 0) "${d.bitrateKbps} kbps" else "غير متوفر"
                     SpecRow(
                         label = "معدل البت (Bitrate)",
                         value = bitrateText,
@@ -319,7 +319,7 @@ fun TrackDetailsBottomSheet(
                     )
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
-                    val sampleRateText = if (d != null && d.sampleRateHz > 0) "${d.sampleRateHz / 1000f} kHz" else "44.1 kHz"
+                    val sampleRateText = if (d != null && d.sampleRateHz > 0) "${d.sampleRateHz / 1000f} kHz" else "غير متوفر"
                     SpecRow(
                         label = "تردد العينة (Sample Rate)",
                         value = sampleRateText,

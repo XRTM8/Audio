@@ -12,22 +12,22 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = BurgundyAccent,
-    onPrimary = PureWhite,
-    secondary = BurgundyWarm,
-    onSecondary = PureWhite,
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF000000),
+    secondary = Color(0xFFFFFFFF),
+    onSecondary = Color(0xFF000000),
     primaryContainer = StudioSurface,
     onPrimaryContainer = PureWhite,
-    surface = AmoledBlack,
+    surface = StudioBackground,
     onSurface = PureWhite,
-    surfaceVariant = StudioSurfaceElevated,
+    surfaceVariant = StudioSurface,
     onSurfaceVariant = MutedWhite,
     background = AmoledBlack,
     onBackground = PureWhite,
     outline = StudioBorder,
     outlineVariant = StudioBorderSubtle,
     surfaceTint = Color.Transparent,
-    error = ErrorRed,
+    error = Color(0xFFFF453A),
     onError = Color.White
 )
 

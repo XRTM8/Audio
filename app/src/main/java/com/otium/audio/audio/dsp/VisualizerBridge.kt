@@ -128,8 +128,8 @@ object VisualizerBridge {
                 if (hasPendingSamples && isUiVisible) {
                     hasPendingSamples = false
                     val samples = activeRef.get()
-                    val count = pendingCount
-                    val slice = if (count == samples.size) samples else samples.copyOf(count)
+                    val count = pendingCount.coerceIn(0, samples.size)
+                    val slice = samples.copyOf(count)
                     val bands = NativeAudioDsp.analyzeSpectrum(slice, 16)
                     if (bands != null) {
                         updateBands(bands)

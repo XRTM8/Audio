@@ -98,7 +98,12 @@ fn parse_timestamp(tag: &str) -> Option<i64> {
                 0 => 0,
                 1 => f_trimmed.parse::<i64>().ok()? * 100,
                 2 => f_trimmed.parse::<i64>().ok()? * 10,
-                _ => f_trimmed[..3].parse::<i64>().ok()?,
+                _ => {
+                    if !f_trimmed.is_ascii() {
+                        return None;
+                    }
+                    f_trimmed[..3].parse::<i64>().ok()?
+                }
             }
         }
         None => 0,

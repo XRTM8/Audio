@@ -158,6 +158,7 @@ pub fn write_tags_to_fd(fd: i32, title: &str, artist: &str, album: &str) -> bool
         if file.read_to_end(&mut bytes).is_err() {
             return false;
         }
+        let backup = bytes.clone();
         let mut cursor = std::io::Cursor::new(bytes);
         let Ok(probe) = Probe::new(&mut cursor).guess_file_type() else {
             return false;
@@ -170,13 +171,24 @@ pub fn write_tags_to_fd(fd: i32, title: &str, artist: &str, album: &str) -> bool
             return false;
         }
         let updated = cursor.into_inner();
+        if updated.is_empty() {
+            return false;
+        }
         if file.seek(SeekFrom::Start(0)).is_err() {
             return false;
         }
         if file.set_len(0).is_err() {
             return false;
         }
-        file.write_all(&updated).is_ok() && file.flush().is_ok()
+        if file.write_all(&updated).is_err() || file.flush().is_err() {
+            // Attempt best-effort rollback to original bytes if write failed
+            let _ = file.seek(SeekFrom::Start(0));
+            let _ = file.set_len(0);
+            let _ = file.write_all(&backup);
+            let _ = file.flush();
+            return false;
+        }
+        true
     })();
 
     std::mem::forget(file);

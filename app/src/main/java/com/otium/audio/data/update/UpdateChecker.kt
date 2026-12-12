@@ -152,7 +152,10 @@ object UpdateChecker {
             val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             text.lineSequence()
                 .map { it.trim() }
-                .firstOrNull { line -> line.endsWith(assetName) }
+                .firstOrNull { line ->
+                    val nameToken = line.split(Regex("\\s+")).lastOrNull()?.removePrefix("*")
+                    nameToken == assetName
+                }
                 ?.substringBefore(' ')
                 ?.trim()
                 ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' } }
@@ -181,6 +184,7 @@ object UpdateChecker {
     }
 
     fun openDownload(context: Context, url: String) {
+        if (!url.startsWith("https://")) return
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK

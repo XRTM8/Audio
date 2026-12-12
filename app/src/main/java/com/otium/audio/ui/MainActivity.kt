@@ -356,32 +356,39 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        BackHandler(enabled = uiState.isSelectionMode && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSongSelection()
-                        }
-
-                        BackHandler(enabled = uiState.selectedFolder != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedFolder()
-                        }
-
-                        BackHandler(enabled = uiState.selectedArtist != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedArtist()
-                        }
-
-                        BackHandler(enabled = uiState.selectedAlbum != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedAlbum()
+                        BackHandler(enabled = uiState.searchQuery.isNotBlank() && !uiState.isNowPlayingExpanded) {
+                            viewModel.onSearchQueryChanged("")
                         }
 
                         BackHandler(enabled = uiState.selectedPlaylist != null && !uiState.isNowPlayingExpanded) {
                             viewModel.clearSelectedPlaylist()
                         }
 
-                        BackHandler(enabled = uiState.searchQuery.isNotBlank() && !uiState.isNowPlayingExpanded) {
-                            viewModel.onSearchQueryChanged("")
+                        BackHandler(enabled = uiState.selectedAlbum != null && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSelectedAlbum()
+                        }
+
+                        BackHandler(enabled = uiState.selectedArtist != null && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSelectedArtist()
+                        }
+
+                        BackHandler(enabled = uiState.selectedFolder != null && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSelectedFolder()
+                        }
+
+                        BackHandler(enabled = uiState.isSelectionMode && !uiState.isNowPlayingExpanded) {
+                            viewModel.clearSongSelection()
+                        }
+
+                        // Auto-collapse NowPlaying if queue is cleared
+                        val currentSong = uiState.playbackState.currentSong
+                        LaunchedEffect(currentSong, uiState.isNowPlayingExpanded) {
+                            if (currentSong == null && uiState.isNowPlayingExpanded) {
+                                viewModel.setNowPlayingExpanded(false)
+                            }
                         }
 
                         // Smooth modal expansion for NowPlayingScreen (do NOT key on currentSong.id so open sheets survive track changes)
-                        val currentSong = uiState.playbackState.currentSong
                         AnimatedVisibility(
                             visible = uiState.isNowPlayingExpanded && currentSong != null,
                             enter = slideInVertically(
@@ -418,6 +425,16 @@ class MainActivity : ComponentActivity() {
                                     onEditTagClick = { viewModel.openTagEditor(currentSong) }
                                 )
                             }
+                        }
+
+                        uiState.songToEdit?.let { targetSong ->
+                            com.otium.audio.ui.components.TagEditorSheet(
+                                song = targetSong,
+                                onSave = { title, artist, album ->
+                                    viewModel.saveSongMetadata(targetSong.id, title, artist, album)
+                                },
+                                onDismiss = { viewModel.openTagEditor(null) }
+                            )
                         }
                     }
                 }

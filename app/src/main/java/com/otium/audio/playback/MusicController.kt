@@ -174,6 +174,8 @@ class MusicController(
             val ids = playlist.map { it.id }
             if (ids.isNotEmpty()) {
                 persistence.saveQueue(ids, currentIndex)
+            } else {
+                persistence.clearQueue()
             }
         }
     }
@@ -313,7 +315,10 @@ class MusicController(
 
         // Fast path: if the requested song is in the already-loaded queue, seek directly without rebuilding the queue
         val isSameQueue = controller.mediaItemCount == playlist.size &&
-            (currentPlaylistSongs === playlist || (currentPlaylistSongs.isNotEmpty() && currentPlaylistSongs.size == playlist.size && currentPlaylistSongs[0].id == playlist[0].id && currentPlaylistSongs.last().id == playlist.last().id))
+            (currentPlaylistSongs === playlist || (
+                currentPlaylistSongs.size == playlist.size &&
+                    currentPlaylistSongs.indices.all { currentPlaylistSongs[it].id == playlist[it].id }
+            ))
 
         if (isSameQueue) {
             currentPlaylistSongs = playlist
@@ -573,6 +578,10 @@ class MusicController(
     fun setHiResFloatEnabled(enabled: Boolean) {
         persistence.saveHiResFloatOutput(enabled)
         _playbackState.update { it.copy(isHiResFloatEnabled = enabled) }
+        mediaController?.sendCustomCommand(
+            androidx.media3.session.SessionCommand(PlaybackService.COMMAND_REBUILD_PLAYER, android.os.Bundle.EMPTY),
+            android.os.Bundle.EMPTY
+        )
     }
 
     fun playNext(song: Song) {

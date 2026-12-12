@@ -54,14 +54,23 @@ object LrclibClient {
             } catch (_: Exception) {}
         }
 
-        // 2. Check local cached .lrc from previous downloads
+        // 2. Check local cached .lrc or plain .txt from previous downloads
         val cacheDir = File(context.cacheDir, "lyrics").apply { if (!exists()) mkdirs() }
         val cacheFile = File(cacheDir, "$songId.lrc")
+        val plainCacheFile = File(cacheDir, "$songId.txt")
         if (cacheFile.exists() && cacheFile.length() > 0) {
             try {
                 val cachedText = cacheFile.readText()
                 val parsed = LrcParser.parse(cachedText)
                 if (parsed.lines.isNotEmpty()) return@withContext parsed
+            } catch (_: Exception) {}
+        }
+        if (plainCacheFile.exists() && plainCacheFile.length() > 0) {
+            try {
+                val lines = plainCacheFile.readText().lines()
+                    .filter { it.isNotBlank() }
+                    .map { LyricLine(0L, it.trim()) }
+                if (lines.isNotEmpty()) return@withContext TrackLyrics(lines = lines, isSynced = false)
             } catch (_: Exception) {}
         }
 
@@ -93,8 +102,20 @@ object LrclibClient {
 
             val responseCode = connection.responseCode
             if (responseCode == 200) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = reader.use { it.readText() }
+                val reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
+                val response = reader.use {
+                    val buf = CharArray(8192)
+                    val sb = StringBuilder()
+                    var total = 0
+                    while (true) {
+                        val n = it.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 512 * 1024) break
+                        sb.append(buf, 0, n)
+                    }
+                    sb.toString()
+                }
 
                 val json = JSONObject(response)
                 val synced = json.optString("syncedLyrics", "").trim()
@@ -105,18 +126,20 @@ object LrclibClient {
                     val parsed = LrcParser.parse(synced)
                     if (parsed.lines.isNotEmpty()) return@withContext parsed
                 } else if (plain.isNotEmpty()) {
-                    cacheFile.writeText(plain)
+                    plainCacheFile.writeText(plain)
                     val lines = plain.lines().filter { it.isNotBlank() }.map { LyricLine(0L, it.trim()) }
                     if (lines.isNotEmpty()) return@withContext TrackLyrics(lines = lines, isSynced = false)
                 }
+                negativeCache.put(songId, true)
+            } else if (responseCode == 404) {
+                negativeCache.put(songId, true)
             }
         } catch (_: Exception) {
-            // Graceful handling of offline/network issues
+            // Graceful handling of offline/network issues (do not poison negativeCache)
         } finally {
             connection?.disconnect()
         }
 
-        negativeCache.put(songId, true)
         null
     }
 

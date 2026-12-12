@@ -54,31 +54,39 @@ object UpdateInstaller {
         onProgress: (Int) -> Unit
     ): File? =
         withContext(Dispatchers.IO) {
-            if (!url.startsWith("https://")) return@withContext null
+            if (!isAllowedDownloadHost(url) || expectedSha256.isNullOrBlank()) return@withContext null
             val directory = File(context.cacheDir, "updates").apply { mkdirs() }
             directory.listFiles()?.forEach { it.delete() }
             val target = File(directory, "otium-update.apk")
 
             val actualHash = runCatching { fetch(url, target, onProgress) }.getOrNull()
-            val hashMatches = expectedSha256 == null ||
-                (actualHash != null && actualHash.equals(expectedSha256, ignoreCase = true))
+            val hashMatches = actualHash != null && actualHash.equals(expectedSha256, ignoreCase = true)
 
-            if (actualHash == null || !hashMatches || target.length() == 0L || !signedLikeUs(context, target)) {
+            if (!hashMatches || target.length() == 0L || !signedLikeUs(context, target)) {
                 target.delete()
                 return@withContext null
             }
             target
         }
 
+    private fun isAllowedDownloadHost(url: String): Boolean {
+        if (!url.startsWith("https://")) return false
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+        return host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com")
+    }
+
     private fun fetch(initialUrl: String, target: File, onProgress: (Int) -> Unit): String? {
         var currentUrl = initialUrl
         var redirects = 0
         val maxRedirects = 6
+        val maxApkBytes = 200L * 1024L * 1024L
         var connection: HttpURLConnection? = null
 
         try {
             while (redirects < maxRedirects) {
-                if (!currentUrl.startsWith("https://")) return null
+                if (!isAllowedDownloadHost(currentUrl)) return null
                 connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 15_000
@@ -121,6 +129,7 @@ object UpdateInstaller {
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                             read += count
+                            if (read > maxApkBytes) return null
                             if (total > 0) {
                                 val percent = ((read * 100) / total).toInt()
                                 if (percent != lastPercent) {

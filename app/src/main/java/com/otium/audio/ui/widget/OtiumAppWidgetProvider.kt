@@ -16,8 +16,13 @@ import com.otium.audio.R
 import com.otium.audio.data.model.Song
 import com.otium.audio.playback.PlaybackService
 import com.otium.audio.ui.MainActivity
+import kotlinx.coroutines.launch
 
 class OtiumAppWidgetProvider : AppWidgetProvider() {
+
+    private val widgetScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
 
     companion object {
         const val ACTION_PLAY_PAUSE = "com.otium.audio.ACTION_PLAY_PAUSE"
@@ -46,9 +51,13 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
             val title = song?.displayTitle ?: prefs.getString(KEY_TITLE, null)
             val artist = song?.artist ?: prefs.getString(KEY_ARTIST, null)
             val artUriStr = song?.albumArtUri?.toString() ?: prefs.getString(KEY_ART_URI, null)
-            val artBitmap = loadSmallArtwork(context, artUriStr)
 
-            renderWidget(context, title, artist, artBitmap, isPlaying)
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+            ).launch {
+                val artBitmap = loadSmallArtwork(context.applicationContext, artUriStr)
+                renderWidget(context.applicationContext, title, artist, artBitmap, isPlaying)
+            }
         }
 
         private fun loadSmallArtwork(context: Context, uriString: String?): Bitmap? {
@@ -59,8 +68,17 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
                     context.contentResolver.loadThumbnail(uri, Size(160, 160), null)
                 } else {
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        BitmapFactory.decodeStream(stream, null, boundsOpts)
+                    }
+                    var sampleSize = 1
+                    val maxDim = 256
+                    while (boundsOpts.outWidth / sampleSize > maxDim || boundsOpts.outHeight / sampleSize > maxDim) {
+                        sampleSize *= 2
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
                         BitmapFactory.decodeStream(stream, null, opts)
                     }
                 }
@@ -141,12 +159,20 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val title = prefs.getString(KEY_TITLE, null)
-        val artist = prefs.getString(KEY_ARTIST, null)
-        val artUriStr = prefs.getString(KEY_ART_URI, null)
-        val isPlaying = prefs.getBoolean(KEY_PLAYING, false)
-        renderWidget(context, title, artist, loadSmallArtwork(context, artUriStr), isPlaying)
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        widgetScope.launch {
+            try {
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val title = prefs.getString(KEY_TITLE, null)
+                val artist = prefs.getString(KEY_ARTIST, null)
+                val artUriStr = prefs.getString(KEY_ART_URI, null)
+                val isPlaying = prefs.getBoolean(KEY_PLAYING, false)
+                renderWidget(appContext, title, artist, loadSmallArtwork(appContext, artUriStr), isPlaying)
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -170,6 +196,9 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
     }
 
     private fun startServiceSafely(context: Context, intent: Intent) {
+        if (!com.otium.audio.playback.PlaybackPersistence(context).hasSession()) {
+            return
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

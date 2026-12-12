@@ -75,7 +75,8 @@ impl ClarityEnhancer {
             self.recompute_filters();
         }
 
-        let ch = if channel <= 1 { channel } else { 0 };
+        if channel > 1 { return sample; }
+        let ch = channel;
 
         // 1. Tame piercing sibilance
         let mut out = self.de_harsh_filters[ch].process(sample);

@@ -80,6 +80,9 @@ pub fn compute_spectrum_direct(
     unsafe {
         let ptr = buffer_ptr.add(byte_offset);
         if is_float {
+            if (ptr as usize) % std::mem::align_of::<f32>() != 0 {
+                return vec![0.0; band_count];
+            }
             let fptr = ptr as *const f32;
             for f in 0..n {
                 let mut sum = 0.0f32;
@@ -89,6 +92,9 @@ pub fn compute_spectrum_direct(
                 mono[f] = sum / ch as f32;
             }
         } else {
+            if (ptr as usize) % std::mem::align_of::<i16>() != 0 {
+                return vec![0.0; band_count];
+            }
             let sptr = ptr as *const i16;
             for f in 0..n {
                 let mut sum = 0.0f32;

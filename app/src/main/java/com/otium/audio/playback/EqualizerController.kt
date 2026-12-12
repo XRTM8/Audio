@@ -130,16 +130,14 @@ class EqualizerController(
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
 
     private var currentDevice: OutputDevice = OutputDevice.detect(context)
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reapply()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = reapply()
+    }
 
     init {
-        val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        manager?.registerAudioDeviceCallback(
-            object : AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reapply()
-                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = reapply()
-            },
-            null
-        )
+        audioManager?.registerAudioDeviceCallback(deviceCallback, null)
         _state.update { it.copy(deviceLabel = currentDevice.label(context)) }
     }
 
@@ -160,6 +158,7 @@ class EqualizerController(
                 }
             }
             previous.copy(
+                isEnabled = saved?.enabled ?: previous.isEnabled,
                 deviceLabel = detected.label(context),
                 bands = bands,
                 preAmpDb = saved?.preAmpDb ?: 0f,
@@ -305,6 +304,7 @@ class EqualizerController(
     }
 
     fun release() {
+        runCatching { audioManager?.unregisterAudioDeviceCallback(deviceCallback) }
         _state.update { it.copy(isBound = false) }
     }
 }

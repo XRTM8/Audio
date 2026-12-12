@@ -138,13 +138,7 @@ data class Song(
                 "alac" -> "ALAC"
                 "opus" -> "OPUS"
                 "ogg" -> "OGG"
-                "m4a", "aac" -> {
-                    if (target.contains("alac", ignoreCase = true) || target.contains("lossless", ignoreCase = true)) {
-                        "ALAC"
-                    } else {
-                        "AAC"
-                    }
-                }
+                "m4a", "aac" -> "AAC"
                 "mp3" -> if (bitrate >= 300_000) "320K" else "MP3"
                 "wma" -> "WMA"
                 else -> if (sampleRate > 48_000) "HI-RES" else "AUDIO"
@@ -152,6 +146,7 @@ data class Song(
         }
     }
 
+    @Volatile
     @Transient
     private var cachedMediaItem: MediaItem? = null
 

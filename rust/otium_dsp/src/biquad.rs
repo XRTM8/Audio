@@ -30,6 +30,10 @@ impl Biquad {
     }
 
     pub fn configure_peaking(&mut self, sample_rate_hz: f32, centre_hz: f32, gain_db: f32, q: f32) {
+        if sample_rate_hz <= 0.0 || centre_hz <= 0.0 || centre_hz >= sample_rate_hz * 0.495 || q <= 0.0 {
+            self.configure_gain(0.0);
+            return;
+        }
         let amp = 10.0_f32.powf(gain_db / 40.0);
         let omega = 2.0 * PI * centre_hz / sample_rate_hz;
         let sin_omega = omega.sin();
@@ -58,6 +62,8 @@ impl Biquad {
         let output = self.b0 * input + self.z1;
         self.z1 = self.b1 * input - self.a1 * output + self.z2;
         self.z2 = self.b2 * input - self.a2 * output;
+        if self.z1.abs() < 1e-20 { self.z1 = 0.0; }
+        if self.z2.abs() < 1e-20 { self.z2 = 0.0; }
         output
     }
 }

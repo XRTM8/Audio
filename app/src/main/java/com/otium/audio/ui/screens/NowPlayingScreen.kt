@@ -98,6 +98,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -298,16 +299,20 @@ fun NowPlayingScreen(
 
     // A slow halo behind the cover. It deepens while playing and settles when paused,
     // which is the whole animation budget: one float, one curve, no loops of effects.
-    val haloTransition = rememberInfiniteTransition(label = "halo")
-    val haloState = haloTransition.animateFloat(
-        initialValue = 0.10f,
-        targetValue = 0.30f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo_alpha"
-    )
+    val haloState = if (isPlaying) {
+        val haloTransition = rememberInfiniteTransition(label = "halo")
+        haloTransition.animateFloat(
+            initialValue = 0.10f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "halo_alpha"
+        )
+    } else {
+        remember { mutableFloatStateOf(0.08f) }
+    }
     val animatedVibrant  by animateColorAsState(trackColors.vibrant,  tween(600), label = "vib")
     val haloBrush = remember(animatedVibrant) {
         androidx.compose.ui.graphics.Brush.radialGradient(
@@ -660,18 +665,20 @@ fun NowPlayingScreen(
 
                 // ── Track Title & Artist Information with Crossfade ─────────
                 val activeDisplaySong = song
+                val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
                 AnimatedContent(
                     targetState = activeDisplaySong,
                     transitionSpec = {
                         if (targetState.id != initialState.id) {
+                            val dir = if (isRtl) -1 else 1
                             (slideInHorizontally(
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                initialOffsetX = { fullWidth -> fullWidth / 5 }
+                                initialOffsetX = { fullWidth -> dir * fullWidth / 5 }
                             ) + fadeIn(tween(220))) togetherWith
                             (slideOutHorizontally(
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                targetOffsetX = { fullWidth -> -fullWidth / 5 }
+                                targetOffsetX = { fullWidth -> -dir * fullWidth / 5 }
                             ) + fadeOut(tween(160)))
                         } else {
                             fadeIn(tween(200)) togetherWith fadeOut(tween(160))
@@ -775,38 +782,19 @@ fun NowPlayingScreen(
                                 if (isLosslessOrHiRes) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(AccentGold.copy(alpha = 0.20f))
-                                            .border(0.5.dp, AccentGold.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AccentGold.copy(alpha = 0.16f))
+                                            .border(0.75.dp, DarkCardBorder, RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "DSP AUDIO",
+                                            text = song.audioFormatBadge,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.5.sp,
+                                                fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.6.sp
                                             ),
                                             color = AccentGold
-                                        )
-                                    }
-                                } else if (isHqAudio) {
-                                    val isDark = LocalOtiumColors.current.isDark
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(if (isDark) Color(0xFF2A2A38) else Color(0xFFEDF0F5))
-                                            .border(0.5.dp, if (isDark) Color(0xFF4E4E68) else Color(0xFFD0D5DD), RoundedCornerShape(3.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = "HQ AUDIO",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.6.sp
-                                            ),
-                                            color = if (isDark) Color(0xFFE2E2EC) else TextSecondary
                                         )
                                     }
                                 }

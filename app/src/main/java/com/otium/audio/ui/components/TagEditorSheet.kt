@@ -45,6 +45,8 @@ import com.otium.audio.audio.dsp.NativeAudioDsp
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.AccentGold
 import com.otium.audio.ui.theme.DarkCardBorder
+import com.otium.audio.ui.theme.DarkSheetBackground
+import com.otium.audio.ui.theme.DarkSheetScrim
 import com.otium.audio.ui.theme.DarkSurface
 import com.otium.audio.ui.theme.DarkSurfaceVariant
 import com.otium.audio.ui.theme.TextPrimary
@@ -78,8 +80,8 @@ fun TagEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = DarkSurface,
-        scrimColor = DarkSurface.copy(alpha = 0.8f),
+        containerColor = DarkSheetBackground,
+        scrimColor = DarkSheetScrim,
         dragHandle = null
     ) {
         Column(

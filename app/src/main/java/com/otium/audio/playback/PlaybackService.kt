@@ -43,8 +43,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -96,6 +98,7 @@ class PlaybackService : MediaSessionService() {
         private const val TAG = "PlaybackService"
         const val COMMAND_SET_SKIP_SILENCE = "com.otium.audio.SET_SKIP_SILENCE"
         const val EXTRA_SKIP_SILENCE = "extra_skip_silence"
+        const val COMMAND_REBUILD_PLAYER = "com.otium.audio.REBUILD_PLAYER"
     }
 
     @OptIn(UnstableApi::class)
@@ -252,7 +255,22 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        if (action == com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_PLAY_PAUSE ||
+            action == com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_SKIP_NEXT ||
+            action == com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_SKIP_PREVIOUS
+        ) {
+            if (player.mediaItemCount == 0) {
+                restoreAndHandleWidgetAction(action)
+            } else {
+                handleWidgetAction(action)
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun handleWidgetAction(action: String) {
+        when (action) {
             com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_PLAY_PAUSE -> {
                 if (player.isPlaying) player.pause() else player.play()
             }
@@ -263,7 +281,31 @@ class PlaybackService : MediaSessionService() {
                 if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
             }
         }
-        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun restoreAndHandleWidgetAction(action: String) {
+        serviceScope.launch {
+            val session = withContext(Dispatchers.IO) { persistence.load() }
+            if (session == null || session.songIds.isEmpty()) {
+                withContext(Dispatchers.Main) { stopSelf() }
+                return@launch
+            }
+            val app = application as? OtiumApplication ?: return@launch
+            val songs = withContext(Dispatchers.IO) { app.repository.getAllSongsFlow().first() }
+            val songMap = songs.associateBy { it.id }
+            val restored = session.songIds.mapNotNull { songMap[it] }
+            if (restored.isEmpty()) {
+                withContext(Dispatchers.Main) { stopSelf() }
+                return@launch
+            }
+            val mediaItems = restored.map { it.toMediaItem() }
+            val targetIdx = session.index.coerceIn(0, mediaItems.lastIndex)
+            withContext(Dispatchers.Main) {
+                player.setMediaItems(mediaItems, targetIdx, session.positionMs.coerceAtLeast(0L))
+                player.prepare()
+                handleWidgetAction(action)
+            }
+        }
     }
 
     private fun updateWidgetState() {
@@ -465,29 +507,9 @@ class PlaybackService : MediaSessionService() {
                 (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
                  error.errorCodeName.contains("AUDIO_TRACK", ignoreCase = true))
             ) {
-                isRebuildingPlayer = true
                 Log.w(TAG, "Disabling Hi-Res Float output and rebuilding AudioSink")
                 persistence.saveHiResFloatOutput(false)
-                val savedItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-                val savedIndex = player.currentMediaItemIndex.coerceAtLeast(0)
-                val savedPos = player.currentPosition.coerceAtLeast(0L)
-                val savedRepeat = player.repeatMode
-                val savedShuffle = player.shuffleModeEnabled
-                val savedParams = player.playbackParameters
-
-                closeSystemAudioEffectSession(activeAudioSessionId)
-                player.release()
-                initializePlayer()
-                player.repeatMode = savedRepeat
-                player.shuffleModeEnabled = savedShuffle
-                player.playbackParameters = savedParams
-                if (savedItems.isNotEmpty()) {
-                    player.setMediaItems(savedItems, savedIndex.coerceIn(0, savedItems.lastIndex), savedPos)
-                    player.prepare()
-                    player.play()
-                }
-                mediaSession?.player = player
-                isRebuildingPlayer = false
+                rebuildPlayer(autoPlay = true)
                 return
             }
 
@@ -539,6 +561,7 @@ class PlaybackService : MediaSessionService() {
             val connectionResult = super.onConnect(session, controller)
             val sessionCommands = connectionResult.availableSessionCommands.buildUpon()
                 .add(SessionCommand(COMMAND_SET_SKIP_SILENCE, Bundle.EMPTY))
+                .add(SessionCommand(COMMAND_REBUILD_PLAYER, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -551,13 +574,43 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction == COMMAND_SET_SKIP_SILENCE) {
-                val enabled = args.getBoolean(EXTRA_SKIP_SILENCE, false)
-                player.skipSilenceEnabled = enabled
-                PlaybackPersistence(this@PlaybackService).saveSkipSilence(enabled)
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            when (customCommand.customAction) {
+                COMMAND_SET_SKIP_SILENCE -> {
+                    val enabled = args.getBoolean(EXTRA_SKIP_SILENCE, false)
+                    player.skipSilenceEnabled = enabled
+                    PlaybackPersistence(this@PlaybackService).saveSkipSilence(enabled)
+                }
+                COMMAND_REBUILD_PLAYER -> {
+                    rebuildPlayer(autoPlay = player.isPlaying)
+                }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun rebuildPlayer(autoPlay: Boolean) {
+        if (isRebuildingPlayer) return
+        isRebuildingPlayer = true
+        val savedItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val savedIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+        val savedPos = player.currentPosition.coerceAtLeast(0L)
+        val savedRepeat = player.repeatMode
+        val savedShuffle = player.shuffleModeEnabled
+        val savedParams = player.playbackParameters
+
+        closeSystemAudioEffectSession(activeAudioSessionId)
+        player.release()
+        initializePlayer()
+        player.repeatMode = savedRepeat
+        player.shuffleModeEnabled = savedShuffle
+        player.playbackParameters = savedParams
+        if (savedItems.isNotEmpty()) {
+            player.setMediaItems(savedItems, savedIndex.coerceIn(0, savedItems.lastIndex), savedPos)
+            player.prepare()
+            if (autoPlay) player.play()
+        }
+        mediaSession?.player = player
+        isRebuildingPlayer = false
     }
 }

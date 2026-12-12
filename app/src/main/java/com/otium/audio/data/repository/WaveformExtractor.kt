@@ -53,10 +53,15 @@ object WaveformExtractor {
             var isFloatPcm = false
             val deadlineMs = android.os.SystemClock.uptimeMillis() + 650L
 
+            var stepsCompleted = 0
             for (step in 0 until sampleSteps) {
                 if (android.os.SystemClock.uptimeMillis() > deadlineMs) break
                 val targetUs = step * stepUs
+                if (step > 0) {
+                    runCatching { codec.flush() }
+                }
                 extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                stepsCompleted++
 
                 var decodedOneFrame = false
                 var attempts = 0
@@ -99,7 +104,7 @@ object WaveformExtractor {
             }
 
             val bytes = pcmStream.toByteArray()
-            if (bytes.size < 32) return null
+            if (bytes.size < 32 || stepsCompleted < (sampleSteps * 0.7f).toInt()) return null
 
             NativeAudioDsp.extractWaveformPeaks(bytes, isFloatPcm, points)
                 ?: computePeaksKotlinFallback(bytes, isFloatPcm, points)

@@ -148,6 +148,12 @@ interface AudioDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSingleTrackMetadata(item: TrackMetadataEntity)
 
+    @Query("SELECT songId FROM tracks_metadata_cache")
+    suspend fun getAllTrackMetadataIds(): List<Long>
+
+    @Query("DELETE FROM tracks_metadata_cache WHERE songId IN (:staleIds)")
+    suspend fun deleteTrackMetadataByIds(staleIds: List<Long>)
+
     @Query("DELETE FROM tracks_metadata_cache WHERE songId NOT IN (:validIds)")
     suspend fun pruneTrackMetadata(validIds: List<Long>)
 }

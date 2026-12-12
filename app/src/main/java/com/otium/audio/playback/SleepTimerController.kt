@@ -67,6 +67,7 @@ class SleepTimerController(
 
             if (isActive) {
                 onTimerFinished()
+                delay(250L)
                 onVolumeChange(1.0f)
                 _state.value = SleepTimerState()
             }

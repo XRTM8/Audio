@@ -263,6 +263,15 @@ fun HomeScreen(
     var showBatchPlaylistPicker by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
+    val isLibrarySection = uiState.selectedTab == LibraryTab.ARTISTS ||
+        uiState.selectedTab == LibraryTab.ALBUMS ||
+        uiState.selectedTab == LibraryTab.PLAYLISTS ||
+        uiState.selectedTab == LibraryTab.FOLDERS
+    val currentSection = if (isLibrarySection) {
+        com.otium.audio.ui.components.OtiumSection.LIBRARY
+    } else {
+        com.otium.audio.ui.components.OtiumSection.TRACKS
+    }
 
     // Active displayed track list based on selected filter and user sort order.
     val rawSongs = when {
@@ -358,19 +367,7 @@ fun HomeScreen(
                 if (!uiState.isSelectionMode && !uiState.isSearching && uiState.selectedPlaylist == null && uiState.selectedFolder == null && uiState.selectedArtist == null && uiState.selectedAlbum == null) {
                     HomeFilterPills(
                         selectedTab = uiState.selectedTab,
-                        counts = listOf(
-                            uiState.songs.size,
-                            uiState.artists.size,
-                            uiState.albums.size,
-                            uiState.favorites.size,
-                            uiState.weeklyRotation.size,
-                            uiState.forgottenGems.size,
-                            uiState.folders.size,
-                            uiState.recentlyAdded.size,
-                            uiState.playlists.size,
-                            uiState.mostPlayed.size,
-                            uiState.history.size
-                        ),
+                        isLibrarySection = isLibrarySection,
                         onTabSelected = onTabSelected,
                         haptic = haptic
                     )
@@ -697,7 +694,7 @@ fun HomeScreen(
                     }
                 }
 
-                // ── Poweramp Full-Width Bottom Console MiniPlayer with Fluid Entrance ───────────
+                // ── Floating MiniPlayer + ZOETX-Style FloatingNavBar ───────────
                 val currentSong = uiState.playbackState.currentSong
                 AnimatedVisibility(
                     visible = currentSong != null,
@@ -726,11 +723,31 @@ fun HomeScreen(
                             onSkipNextClick = onSkipNext,
                             onSkipPreviousClick = onSkipPrevious,
                             onPlayerClick = onOpenNowPlaying,
-                            onSeekTo = onSeekTo,
-                            modifier = Modifier.navigationBarsPadding()
+                            onSeekTo = onSeekTo
                         )
                     }
                 }
+
+                com.otium.audio.ui.components.FloatingNavBar(
+                    currentSection = currentSection,
+                    hasUpdateBadge = uiState.availableUpdate != null,
+                    onSelectSection = { section ->
+                        when (section) {
+                            com.otium.audio.ui.components.OtiumSection.TRACKS ->
+                                onTabSelected(LibraryTab.TRACKS)
+                            com.otium.audio.ui.components.OtiumSection.LIBRARY ->
+                                onTabSelected(LibraryTab.ARTISTS)
+                            com.otium.audio.ui.components.OtiumSection.STUDIO ->
+                                onOpenEqualizer()
+                        }
+                    },
+                    onTracksReselect = {
+                        onTabSelected(LibraryTab.TRACKS)
+                    },
+                    onStudioLongPress = {
+                        showSettings = true
+                    }
+                )
             }
 
             // ── Dialogs & Sheets ──────────────────────────────────────────
@@ -741,16 +758,6 @@ fun HomeScreen(
                         onCreatePlaylist(name)
                         showCreatePlaylistDialog = false
                     }
-                )
-            }
-
-            uiState.songToEdit?.let { targetSong ->
-                TagEditorSheet(
-                    song = targetSong,
-                    onSave = { title, artist, album ->
-                        onSaveMetadata(targetSong.id, title, artist, album)
-                    },
-                    onDismiss = onDismissTagEditor
                 )
             }
 
