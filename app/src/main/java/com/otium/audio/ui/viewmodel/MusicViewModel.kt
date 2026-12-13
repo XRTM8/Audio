@@ -398,6 +398,17 @@ class MusicViewModel(
         viewModelScope.launch { repository.createPlaylist(trimmed) }
     }
 
+    fun createPlaylistAndAddSongs(name: String, songIds: Collection<Long>) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val playlistId = repository.createPlaylist(trimmed)
+            songIds.forEach { songId ->
+                repository.addSongToPlaylist(playlistId, songId)
+            }
+        }
+    }
+
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch {
             repository.deletePlaylist(playlistId)

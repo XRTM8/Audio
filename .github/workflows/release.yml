@@ -26,36 +26,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-
-      - name: Cache cargo-ndk binary
-        id: cache-cargo-ndk
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/cargo-ndk
-          key: ${{ runner.os }}-cargo-ndk-v4
-
-      - name: Install cargo-ndk
-        if: steps.cache-cargo-ndk.outputs.cache-hit != 'true'
-        run: cargo install cargo-ndk
-
-      - name: Cache Rust Dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust/otium_dsp -> rust/otium_dsp/target"
-
-      - name: Run Rust DSP Unit Tests
-        working-directory: rust/otium_dsp
-        run: cargo test
-
-      - name: Build Rust Native DSP Engine (libotium_dsp.so)
-        working-directory: rust/otium_dsp
-        run: |
-          cargo ndk -t aarch64-linux-android -t armv7-linux-androideabi -t x86_64 -o ../../app/src/main/jniLibs build --release
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 

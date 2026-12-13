@@ -24,8 +24,8 @@ android {
         applicationId = "com.otium.audio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 106
-        versionName = "7.0.0"
+        versionCode = 107
+        versionName = "7.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -75,15 +75,6 @@ android {
                 enableV3Signing = true
                 enableV4Signing = true
             }
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = true
         }
     }
 
@@ -176,6 +167,9 @@ dependencies {
 
     // Baseline Profile Installer for AOT startup and scroll optimization
     implementation(libs.androidx.profileinstaller)
+
+    // Pure Kotlin/JVM Audio Tag Editor
+    implementation(libs.jaudiotagger)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")

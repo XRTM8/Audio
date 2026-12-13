@@ -76,6 +76,21 @@ object PaletteManager {
         synchronized(colorCache) { colorCache.put(key, defaultColors) }
         defaultColors
     }
+
+    private fun Color.asReadableAccent(isDark: Boolean = true): Color {
+        val r = red
+        val g = green
+        val b = blue
+        val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        return if (isDark && lum < 0.35f) {
+            val boost = (0.35f - lum).coerceAtLeast(0.15f)
+            Color((r + boost).coerceAtMost(1f), (g + boost).coerceAtMost(1f), (b + boost).coerceAtMost(1f), 1f)
+        } else if (!isDark && lum > 0.65f) {
+            Color(r * 0.6f, g * 0.6f, b * 0.6f, 1f)
+        } else {
+            this
+        }
+    }
 }
 
 @Composable

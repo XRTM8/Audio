@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -44,11 +45,8 @@ import com.otium.audio.ui.screens.CreatePlaylistDialog
 import com.otium.audio.ui.screens.HomeScreen
 import com.otium.audio.ui.screens.NowPlayingScreen
 import com.otium.audio.ui.screens.PermissionScreen
-import com.otium.audio.ui.theme.asReadableAccent
 import com.otium.audio.ui.theme.DarkSurface
-import com.otium.audio.ui.theme.OtiumAccent
 import com.otium.audio.ui.theme.OtiumAudioTheme
-import com.otium.audio.ui.theme.PaletteManager
 import com.otium.audio.ui.viewmodel.MusicViewModel
 import com.otium.audio.ui.actions.PlaybackActions
 import com.otium.audio.ui.actions.EqualizerActions
@@ -100,25 +98,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background
                 ) {
-                    // One colour, taken from whatever is playing. Everything that means
-                    // "this is active" reads it, everything else stays neutral.
-                    val playing = uiState.playbackState.currentSong
-                    LaunchedEffect(playing?.albumArtUri, uiState.isDarkMode) {
-                        val art = playing?.albumArtUri
-                        if (art == null || art == android.net.Uri.EMPTY) {
-                            OtiumAccent.color = if (uiState.isDarkMode) com.otium.audio.ui.theme.AccentFallbackDark else com.otium.audio.ui.theme.AccentFallbackLight
-                            return@LaunchedEffect
-                        }
-                        val colors = PaletteManager.extractColors(this@MainActivity, art)
-                        OtiumAccent.color = colors.vibrant.asReadableAccent(isDark = uiState.isDarkMode)
-                    }
-                    var showHomeEqualizer by remember { mutableStateOf(false) }
+                    var showHomeEqualizer by rememberSaveable { mutableStateOf(false) }
                     var songToDelete by remember { mutableStateOf<Song?>(null) }
                     var songsToDelete by remember { mutableStateOf<List<Song>?>(null) }
                     var songForOptions by remember { mutableStateOf<Song?>(null) }
                     var songForDetails by remember { mutableStateOf<Song?>(null) }
                     var songForPlaylistPicker by remember { mutableStateOf<Song?>(null) }
-                    var showCreatePlaylistFromPicker by remember { mutableStateOf(false) }
+                    var pendingSongIdForNewPlaylist by rememberSaveable { mutableStateOf<Long?>(null) }
+                    var showCreatePlaylistFromPicker by rememberSaveable { mutableStateOf(false) }
 
                     LaunchedEffect(Unit) {
                         if (hasRequiredAudioPermission(this@MainActivity)) {
@@ -298,6 +285,8 @@ class MainActivity : ComponentActivity() {
                                     songForPlaylistPicker = null
                                 },
                                 onCreateNewPlaylistClick = {
+                                    pendingSongIdForNewPlaylist = songForPlaylistPicker?.id
+                                    songForPlaylistPicker = null
                                     showCreatePlaylistFromPicker = true
                                 },
                                 onDismiss = { songForPlaylistPicker = null }
@@ -306,9 +295,18 @@ class MainActivity : ComponentActivity() {
 
                         if (showCreatePlaylistFromPicker) {
                             CreatePlaylistDialog(
-                                onDismiss = { showCreatePlaylistFromPicker = false },
+                                onDismiss = {
+                                    pendingSongIdForNewPlaylist = null
+                                    showCreatePlaylistFromPicker = false
+                                },
                                 onCreate = { name ->
-                                    viewModel.createPlaylist(name)
+                                    val targetId = pendingSongIdForNewPlaylist
+                                    if (targetId != null) {
+                                        viewModel.createPlaylistAndAddSongs(name, setOf(targetId))
+                                    } else {
+                                        viewModel.createPlaylist(name)
+                                    }
+                                    pendingSongIdForNewPlaylist = null
                                     showCreatePlaylistFromPicker = false
                                 }
                             )

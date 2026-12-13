@@ -58,10 +58,15 @@ class MusicController(
         initializeController()
     }
 
+    private var reconnectAttempts = 0
+
     private fun scheduleReconnect() {
+        if (reconnectAttempts >= 8) return
         reconnectJob?.cancel()
         reconnectJob = coroutineScope.launch(Dispatchers.Main) {
-            delay(1200L)
+            val backoffMs = (1200L * (1 shl reconnectAttempts.coerceAtMost(4))).coerceAtMost(15_000L)
+            reconnectAttempts++
+            delay(backoffMs)
             if (mediaController == null && !_playbackState.value.isConnected) {
                 initializeController()
             }
@@ -634,7 +639,7 @@ class MusicController(
         val controller = mediaController ?: return
         if (songs.isEmpty()) return
         val currentIndex = controller.currentMediaItemIndex
-        val targetIndex = if (currentIndex >= 0 && currentIndex < currentPlaylistSongs.size) currentIndex + 1 else currentPlaylistSongs.size
+        val targetIndex = if (currentIndex >= 0 && currentIndex < currentPlaylistSongs.size) currentIndex + 1 else 0
         val updated = currentPlaylistSongs.toMutableList()
         updated.addAll(targetIndex, songs)
         currentPlaylistSongs = updated
@@ -642,10 +647,13 @@ class MusicController(
         if (songs.size <= IPC_BATCH_SIZE) {
             controller.addMediaItems(targetIndex, songs.map { it.toMediaItem() })
         } else {
-            var insertPos = targetIndex
-            songs.chunked(IPC_BATCH_SIZE).forEach { chunk ->
-                controller.addMediaItems(insertPos, chunk.map { it.toMediaItem() })
-                insertPos += chunk.size
+            coroutineScope.launch(Dispatchers.Main) {
+                var insertPos = targetIndex
+                songs.chunked(IPC_BATCH_SIZE).forEach { chunk ->
+                    if (currentPlaylistSongs !== updated) return@launch
+                    controller.addMediaItems(insertPos, chunk.map { it.toMediaItem() })
+                    insertPos += chunk.size
+                }
             }
         }
         _playbackState.update { it.copy(queue = updated) }

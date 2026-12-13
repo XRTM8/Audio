@@ -174,10 +174,10 @@ fun SettingsSheet(
     ) {
         val isDark = LocalOtiumColors.current.isDark
         val studioSwitchColors = SwitchDefaults.colors(
-            checkedThumbColor = if (isDark) AccentTitaniumWhite else Color.White,
-            checkedTrackColor = AccentGold,
-            uncheckedThumbColor = if (isDark) TextSecondary else Color.White,
-            uncheckedTrackColor = if (isDark) Color(0xFF1E2028) else Color(0xFFD6DBE4),
+            checkedThumbColor = if (isDark) Color.Black else Color.White,
+            checkedTrackColor = if (isDark) Color.White else Color(0xFF0F1115),
+            uncheckedThumbColor = if (isDark) Color(0xFF8E8E93) else Color.White,
+            uncheckedTrackColor = if (isDark) Color(0xFF222222) else Color(0xFFD6DBE4),
             uncheckedBorderColor = if (isDark) Color.Transparent else Color(0xFFCDD3DE)
         )
 
@@ -270,30 +270,14 @@ fun SettingsSheet(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Otium Audio",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(AccentGold.copy(alpha = 0.2f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AccentGold
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Otium Audio",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "مشغّل موسيقى محلي • v${BuildConfig.VERSION_NAME}",
+                            text = "مشغّل صوتي محلي • الإصدار ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -658,7 +642,7 @@ fun SettingsSheet(
                                 tint = AccentCyan
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("استعادة النسخة", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                            Text("استعادة", style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 1)
                         }
                     }
 
@@ -675,9 +659,9 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Section: Audio DSP & Playback
+            // Section: Playback & Audio
             Text(
-                text = "معالجة الصوت الاحترافية (Audiophile DSP)",
+                text = "تشغيل الصوت",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = AccentGold
             )
@@ -711,49 +695,6 @@ fun SettingsSheet(
                             }
                         }
                         Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Auto-Preamp Headroom Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "الحماية التلقائية من التشويه",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(text = "Auto-Preamp", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "خفض الـ Pre-Amp تلقائياً عند رفع المعادل لحماية سقف 0 dBFS ومنع الكبت الديناميكي",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isAutoPreAmpEnabled,
-                            onCheckedChange = onToggleAutoPreAmp,
-                            colors = studioSwitchColors
-                        )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -889,64 +830,12 @@ fun SettingsSheet(
                     HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Acoustic Crossfeed Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "المسرح الصوتي للسماعات",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(text = "Crossfeed", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "محاكاة مكبرات الصوت الطبيعية للحد من إرهاق السمع وتوسيع المسرح الصوتي عند استخدام السماعات",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isCrossfeedEnabled,
-                            onCheckedChange = onToggleCrossfeed,
-                            colors = studioSwitchColors
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "التلاشي المتقاطع بين المقاطع",
+                            text = "تلاشي الانتقال بين المقاطع",
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(text = "Crossfade", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(

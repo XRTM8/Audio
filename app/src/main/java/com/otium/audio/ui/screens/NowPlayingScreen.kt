@@ -137,7 +137,7 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import androidx.compose.runtime.collectAsState
-import com.otium.audio.audio.dsp.NativeAudioDsp
+import com.otium.audio.audio.dsp.AudioMetadataHelper
 import com.otium.audio.data.lyrics.LyricsLoadState
 import com.otium.audio.data.lyrics.LyricsRepository
 import com.otium.audio.data.lyrics.TrackLyrics
@@ -351,7 +351,7 @@ fun NowPlayingScreen(
     var audioSpecs by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(song.relativePath) {
         audioSpecs = withContext(Dispatchers.IO) {
-            val meta = NativeAudioDsp.readAudioMetadata(song.relativePath)
+            val meta = AudioMetadataHelper.readAudioMetadata(song.relativePath)
             if (meta != null && meta.sampleRate > 0) {
                 val khz = String.format(java.util.Locale.US, "%.1f kHz", meta.sampleRate / 1000f)
                 val kbps = if (meta.bitrate > 0) "${meta.bitrate} kbps" else null

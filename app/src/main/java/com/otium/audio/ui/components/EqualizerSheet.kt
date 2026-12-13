@@ -101,8 +101,13 @@ fun EqualizerSheet(
         modifier = modifier.padding(top = notchInset + 6.dp)
     ) {
         val isDark = LocalOtiumColors.current.isDark
-        val switchCheckedTrack = AccentGold
-        val switchUncheckedTrack = if (isDark) Color(0xFF1E2028) else Color(0xFFD6DBE4)
+        val eqSwitchColors = SwitchDefaults.colors(
+            checkedThumbColor = if (isDark) Color.Black else Color.White,
+            checkedTrackColor = if (isDark) Color.White else Color(0xFF0F1115),
+            uncheckedThumbColor = if (isDark) Color(0xFF8E8E93) else Color.White,
+            uncheckedTrackColor = if (isDark) Color(0xFF222222) else Color(0xFFD6DBE4),
+            uncheckedBorderColor = Color.Transparent
+        )
 
         Column(
             modifier = Modifier
@@ -116,7 +121,10 @@ fun EqualizerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -135,12 +143,13 @@ fun EqualizerSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "المعادل الصوتي ومحرك الاستوديو",
+                            text = "المعادل الصوتي",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp
+                                fontSize = 16.sp
                             ),
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -153,17 +162,18 @@ fun EqualizerSheet(
                                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
                             ) {
                                 Text(
-                                    text = if (state.isEnabled) "ACTIVE" else "BYPASS",
-                                    fontSize = 9.sp,
+                                    text = if (state.isEnabled) "مفعّل" else "متوقف",
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (state.isEnabled) SuccessGreen else TextSecondary
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "10 نطاقات Biquad • محرك Rust SIMD",
-                                fontSize = 10.5.sp,
-                                color = TextSecondary
+                                text = "10 نطاقات • معالجة فورية",
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1
                             )
                         }
                     }
@@ -173,16 +183,11 @@ fun EqualizerSheet(
                     Switch(
                         checked = state.isEnabled,
                         onCheckedChange = onToggleEnabled,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = AccentTitaniumWhite,
-                            checkedTrackColor = switchCheckedTrack,
-                            uncheckedThumbColor = TextSecondary,
-                            uncheckedTrackColor = switchUncheckedTrack
-                        )
+                        colors = eqSwitchColors
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "إغلاق", tint = TextSecondary)
                     }
                 }
             }
@@ -290,10 +295,10 @@ fun EqualizerSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "منحنى الاستجابة ومحلل الطيف (Curve & FFT)",
+                            text = "منحنى الاستجابة والطيف",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
+                                letterSpacing = 0.3.sp
                             ),
                             color = AccentTitaniumWhite
                         )
@@ -338,53 +343,57 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "وحدة عتلات الاستوديو (10-Band Console)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        ),
-                        color = AccentTitaniumWhite
+                        text = "نطاقات التردد",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = AccentTitaniumWhite,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "اسحب عمودياً • انقر مرتين للتصفير",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                        color = TextTertiary
+                        text = "انقر مرتين للتصفير",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = TextTertiary,
+                        maxLines = 1
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 10-Channel Horizontal Scroll Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // 10-Channel Console (all 10 bands L->R without horizontal scroll)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
                 ) {
-                    state.bands.forEach { band ->
-                        val freqLabel = if (band.centerFreqHz >= 1000) {
-                            if (band.centerFreqHz % 1000 == 0) {
-                                "${band.centerFreqHz / 1000}k"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        state.bands.forEach { band ->
+                            val freqLabel = if (band.centerFreqHz >= 1000) {
+                                if (band.centerFreqHz % 1000 == 0) {
+                                    "${band.centerFreqHz / 1000}k"
+                                } else {
+                                    String.format(Locale.US, "%.1fk", band.centerFreqHz / 1000f)
+                                }
                             } else {
-                                String.format(Locale.US, "%.1fk", band.centerFreqHz / 1000f)
+                                "${band.centerFreqHz}"
                             }
-                        } else {
-                            "${band.centerFreqHz}"
+
+                            val safeMin = if (band.minDb < band.maxDb) band.minDb else -15f
+                            val safeMax = if (band.minDb < band.maxDb) band.maxDb else 15f
+
+                            StudioVerticalFader(
+                                value = band.levelDb.coerceIn(safeMin, safeMax),
+                                onValueChange = { onBandLevelChange(band.bandIndex, it) },
+                                freqLabel = freqLabel,
+                                valueRange = safeMin..safeMax,
+                                centerDetent = 0f,
+                                enabled = state.isEnabled,
+                                activeColor = AccentTitaniumWhite,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-
-                        val safeMin = if (band.minDb < band.maxDb) band.minDb else -15f
-                        val safeMax = if (band.minDb < band.maxDb) band.maxDb else 15f
-
-                        StudioVerticalFader(
-                            value = band.levelDb.coerceIn(safeMin, safeMax),
-                            onValueChange = { onBandLevelChange(band.bandIndex, it) },
-                            freqLabel = freqLabel,
-                            valueRange = safeMin..safeMax,
-                            centerDetent = 0f,
-                            enabled = state.isEnabled,
-                            activeColor = AccentTitaniumWhite
-                        )
                     }
                 }
             }
@@ -469,12 +478,7 @@ fun EqualizerSheet(
                     Switch(
                         checked = state.isAutoPreAmpEnabled,
                         onCheckedChange = onAutoPreAmpToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = AccentTitaniumWhite,
-                            checkedTrackColor = switchCheckedTrack,
-                            uncheckedThumbColor = TextSecondary,
-                            uncheckedTrackColor = switchUncheckedTrack
-                        )
+                        colors = eqSwitchColors
                     )
                 }
             }
@@ -742,12 +746,7 @@ fun EqualizerSheet(
                             }
                             onToggleCrossfeed(isChecked)
                         },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = AccentTitaniumWhite,
-                            checkedTrackColor = switchCheckedTrack,
-                            uncheckedThumbColor = TextSecondary,
-                            uncheckedTrackColor = switchUncheckedTrack
-                        )
+                        colors = eqSwitchColors
                     )
                 }
             }

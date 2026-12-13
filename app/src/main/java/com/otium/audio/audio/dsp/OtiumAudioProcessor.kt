@@ -31,14 +31,13 @@ class OtiumAudioProcessor(
     private val reverb = AudiophileReverb()
     private val chorus = StereoChorus()
     private val clarity = ClarityEnhancer()
+    private val crossfeed = StereoCrossfeed()
 
     private var appliedGains = FloatArray(BAND_FREQUENCIES_HZ.size)
     private var appliedBassBoost = -1
     private var appliedVirtualizer = -1
     private var bypass = true
     private var appliedPreAmpDb = Float.NaN
-    private var nativeEnginePtr: Long = 0L
-    private var nativeSampleRateHz: Int = 0
     private var lastSyncedState: com.otium.audio.playback.EqualizerState? = null
     private var lastSpectrumTimeMs: Long = 0L
 
@@ -61,18 +60,7 @@ class OtiumAudioProcessor(
         reverb.configure(sampleRateHz)
         chorus.configure(sampleRateHz)
         clarity.configure(sampleRateHz)
-
-        if (NativeAudioDsp.isAvailable) {
-            if (nativeEnginePtr == 0L || nativeSampleRateHz != sampleRateHz) {
-                if (nativeEnginePtr != 0L) {
-                    NativeAudioDsp.destroyEngine(nativeEnginePtr)
-                }
-                nativeEnginePtr = NativeAudioDsp.createEngine(sampleRateHz)
-                nativeSampleRateHz = sampleRateHz
-            } else {
-                NativeAudioDsp.resetEngine(nativeEnginePtr)
-            }
-        }
+        crossfeed.configure(sampleRateHz)
 
         return inputAudioFormat
     }
@@ -80,9 +68,6 @@ class OtiumAudioProcessor(
     override fun onFlush() {
         lastSyncedState = null
         VisualizerBridge.reset()
-        if (nativeEnginePtr != 0L) {
-            NativeAudioDsp.resetEngine(nativeEnginePtr)
-        }
         filters.forEach { perChannel -> perChannel.forEach { it.reset() } }
         bassBoostFilter.forEach { it.reset() }
         preAmp.reset()
@@ -90,14 +75,10 @@ class OtiumAudioProcessor(
         reverb.reset()
         chorus.reset()
         clarity.reset()
+        crossfeed.reset()
     }
 
     override fun onReset() {
-        if (nativeEnginePtr != 0L) {
-            NativeAudioDsp.destroyEngine(nativeEnginePtr)
-            nativeEnginePtr = 0L
-            nativeSampleRateHz = 0
-        }
         onFlush()
     }
 
@@ -113,30 +94,6 @@ class OtiumAudioProcessor(
             output.flip()
             sampleSpectrumIfNeeded(output, encoding == C.ENCODING_PCM_FLOAT, remaining)
             return
-        }
-
-        // --- Fast Path: High-Performance Rust SIMD DSP Engine ---
-        if (nativeEnginePtr != 0L && output.isDirect) {
-            val startPos = inputBuffer.position()
-            try {
-                output.put(inputBuffer)
-                output.flip()
-                val isFloat = encoding == C.ENCODING_PCM_FLOAT
-                NativeAudioDsp.processDirectBufferChannels(
-                    enginePtr = nativeEnginePtr,
-                    buffer = output,
-                    byteOffset = 0,
-                    byteLength = remaining,
-                    isFloat = isFloat,
-                    channels = channelCount
-                )
-                sampleSpectrumIfNeeded(output, isFloat, remaining)
-                return
-            } catch (_: Throwable) {
-                // Graceful fallback to Kotlin engine on unexpected JNI boundary error
-                inputBuffer.position(startPos)
-                output.clear()
-            }
         }
 
         val startPos = inputBuffer.position()
@@ -185,6 +142,12 @@ class OtiumAudioProcessor(
                         reverb.process(left, right)
                         left = reverb.outLeft
                         right = reverb.outRight
+                    }
+
+                    if (crossfeed.enabled) {
+                        crossfeed.process(left, right)
+                        left = crossfeed.outLeft
+                        right = crossfeed.outRight
                     }
 
                     left = limiter.process(left, 0)
@@ -304,44 +267,9 @@ class OtiumAudioProcessor(
             (state.isEnabled && state.isCrossfeedEnabled)
 
         val hasCut = state.effectivePreAmpDb < -0.05f || levels.any { it.levelDb < -0.05f }
+        crossfeed.enabled = state.isEnabled && state.isCrossfeedEnabled
         limiter.enabled = state.isEnabled && boosting
         bypass = !state.isEnabled || (!boosting && !hasCut)
-
-        if (nativeEnginePtr != 0L) {
-            val presetIdx = when (state.reverbPreset.lowercase()) {
-                "room" -> 1
-                "hall" -> 2
-                "plate" -> 3
-                else -> 0
-            }
-            val gains = FloatArray(BAND_FREQUENCIES_HZ.size) { i ->
-                var g = if (state.isEnabled) levels.getOrNull(i)?.levelDb ?: 0f else 0f
-                if (state.isEnabled && state.bassBoostStrength > 0) {
-                    val extraBass = (state.bassBoostStrength / 1000f) * 6.5f
-                    if (i == 0) g += extraBass * 0.85f // 31Hz
-                    if (i == 1) g += extraBass         // 62Hz
-                    if (i == 2) g += extraBass * 0.45f // 125Hz
-                }
-                g
-            }
-            runCatching {
-                NativeAudioDsp.setParameters(
-                    enginePtr = nativeEnginePtr,
-                    preAmpDb = state.effectivePreAmpDb,
-                    bandGainsDb = gains,
-                    virtualizerStrength = if (state.isEnabled) state.virtualizerStrength else 0,
-                    reverbStrength = if (state.isEnabled) state.reverbStrength else 0,
-                    reverbPreset = presetIdx,
-                    chorusStrength = if (state.isEnabled) state.chorusStrength else 0,
-                    clarityStrength = if (state.isEnabled) state.clarityStrength else 0,
-                    isEnabled = state.isEnabled
-                )
-                NativeAudioDsp.setCrossfeed(
-                    enginePtr = nativeEnginePtr,
-                    enabled = state.isEnabled && state.isCrossfeedEnabled
-                )
-            }
-        }
     }
 
     private fun bytesPerSample(): Int =
@@ -417,7 +345,7 @@ class OtiumAudioProcessor(
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastSpectrumTimeMs < 16L) return
         lastSpectrumTimeMs = now
-        VisualizerBridge.postSamples(buffer, isFloat, byteLength, nativeEnginePtr, channelCount, sampleRateHz)
+        VisualizerBridge.postSamples(buffer, isFloat, byteLength, channelCount, sampleRateHz)
     }
 
     companion object {

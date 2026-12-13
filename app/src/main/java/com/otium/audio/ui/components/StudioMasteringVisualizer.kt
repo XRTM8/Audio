@@ -63,6 +63,10 @@ fun StudioMasteringVisualizer(
         listOf(Color(0x18101217), Color(0x06101217))
     }
 
+    val points = remember { ArrayList<Offset>(16) }
+    val curvePath = remember { Path() }
+    val fillPath = remember { Path() }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -160,8 +164,7 @@ fun StudioMasteringVisualizer(
             val paddingX = 14.dp.toPx()
             val usableWidth = (width - paddingX * 2).coerceAtLeast(1f)
 
-            // Calculate gain for each band, including low-end bass boost impact
-            val points = ArrayList<Offset>(count + 2)
+            points.clear()
 
             for (i in 0 until count) {
                 val band = bands[i]
@@ -181,8 +184,8 @@ fun StudioMasteringVisualizer(
             }
 
             // Interpolate smooth cubic Catmull-Rom spline path
-            val curvePath = Path()
-            val fillPath = Path()
+            curvePath.reset()
+            fillPath.reset()
 
             // Left edge extension to 0 dB
             val startY = if (isEnabled) points[0].y else zeroY

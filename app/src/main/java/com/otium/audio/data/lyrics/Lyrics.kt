@@ -1,6 +1,6 @@
 package com.otium.audio.data.lyrics
 
-import com.otium.audio.audio.dsp.NativeAudioDsp
+import com.otium.audio.audio.dsp.AudioMetadataHelper
 import java.io.File
 import java.util.regex.Pattern
 
@@ -48,36 +48,6 @@ object LrcParser {
     private val OFFSET_PATTERN = Pattern.compile("""\[offset:\s*([+-]?\d+)]""", Pattern.CASE_INSENSITIVE)
 
     fun parse(lrcContent: String): TrackLyrics {
-        if (NativeAudioDsp.isAvailable) {
-            try {
-                val nativeResult = NativeAudioDsp.parseLrc(lrcContent)
-                if (!nativeResult.isNullOrBlank()) {
-                    val parsedLines = ArrayList<LyricLine>()
-                    val rawEntries = nativeResult.split('\n')
-                    for (entry in rawEntries) {
-                        val tabIdx = entry.indexOf('\t')
-                        if (tabIdx > 0) {
-                            val ts = entry.substring(0, tabIdx).toLongOrNull() ?: continue
-                            val txt = entry.substring(tabIdx + 1)
-                            if (txt.isNotBlank()) {
-                                parsedLines.add(LyricLine(timeMs = ts, text = txt))
-                            }
-                        }
-                    }
-                    if (parsedLines.isNotEmpty()) {
-                        val tsArray = LongArray(parsedLines.size) { parsedLines[it].timeMs }
-                        return TrackLyrics(
-                            lines = parsedLines,
-                            isSynced = true,
-                            timestamps = tsArray
-                        )
-                    }
-                }
-            } catch (_: Throwable) {
-                // Graceful fallback to pure Kotlin parser
-            }
-        }
-
         var offsetMs = 0L
         val lines = mutableListOf<LyricLine>()
         val rawLines = lrcContent.lines()
@@ -182,8 +152,8 @@ object LrcParser {
                 }
             }
 
-            // Fallback: extract embedded lyrics from file tags via Rust
-            val embedded = NativeAudioDsp.extractLyricsSafe(audioPath)
+            // Fallback: extract embedded lyrics from file tags via pure Kotlin
+            val embedded = AudioMetadataHelper.extractLyrics(audioPath)
             if (!embedded.isNullOrBlank()) {
                 val parsed = parse(embedded)
                 val result = if (parsed.lines.isNotEmpty()) {

@@ -11,7 +11,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.provider.MediaStore
-import com.otium.audio.audio.dsp.NativeAudioDsp
+import com.otium.audio.audio.dsp.AudioMetadataHelper
 import com.otium.audio.data.local.dao.AudioDao
 import com.otium.audio.data.local.entity.FavoriteEntity
 import com.otium.audio.data.local.entity.HistoryEntity
@@ -93,40 +93,13 @@ class AudioRepositoryImpl(
     }
 
     private var artExtractionJob: Job? = null
-    private var searchIndexJob: Job? = null
-    @Volatile private var isSearchIndexInitialized = false
     @Volatile private var lastScanTimeMs: Long = 0L
-
-    private fun ensureSearchIndexReady(currentSongs: List<Song>) {
-        if (isSearchIndexInitialized || !NativeAudioDsp.isAvailable || currentSongs.isEmpty()) return
-        synchronized(this) {
-            if (isSearchIndexInitialized || currentSongs.isEmpty()) return
-            try {
-                val count = currentSongs.size
-                val ids = LongArray(count) { currentSongs[it].id }
-                val titles = Array(count) { currentSongs[it].title }
-                val artists = Array(count) { currentSongs[it].artist }
-                val albums = Array(count) { currentSongs[it].album }
-                NativeAudioDsp.searchIndexInit(ids, titles, artists, albums)
-                isSearchIndexInitialized = true
-            } catch (_: Throwable) {}
-        }
-    }
 
     private fun updateLibrary(newSongs: List<Song>) {
         songs.value = newSongs
-        isSearchIndexInitialized = false
-
-        searchIndexJob?.cancel()
-        if (NativeAudioDsp.isAvailable && newSongs.isNotEmpty()) {
-            searchIndexJob = scope.launch(Dispatchers.Default) {
-                delay(4000L)
-                ensureSearchIndexReady(newSongs)
-            }
-        }
 
         artExtractionJob?.cancel()
-        if (newSongs.isNotEmpty() && NativeAudioDsp.isAvailable) {
+        if (newSongs.isNotEmpty()) {
             val ctx = context
             artExtractionJob = scope.launch(Dispatchers.IO) {
                 delay(5000L)
@@ -169,22 +142,23 @@ class AudioRepositoryImpl(
                 if (toScan.isEmpty()) return@launch
 
                 val newArtworkMap = HashMap<Long, Uri>()
-                val newMetaMap = HashMap<Long, NativeAudioDsp.AudioFileDetails>()
+                val newMetaMap = HashMap<Long, AudioMetadataHelper.AudioFileDetails>()
                 val entitiesToSave = ArrayList<TrackMetadataEntity>(toScan.size.coerceAtMost(50))
 
                 withContext(Dispatchers.IO.limitedParallelism(1)) {
                     for (song in toScan) {
                         if (!isActive) break
                         val details = runCatching {
-                            NativeAudioDsp.readAudioMetadata(song.relativePath)
+                            AudioMetadataHelper.readAudioMetadata(song.relativePath)
                         }.getOrNull()
 
                         val existing = cachedMeta[song.id]
-                        var hasArt = details?.hasArtwork ?: existing?.hasEmbeddedArt ?: false
-                        if (hasArt && !File(embeddedCacheDir, "${song.id}.jpg").exists()) {
-                            val extracted = NativeAudioDsp.extractEmbeddedArtworkToFile(ctx, song.relativePath, song.id)
-                            if (extracted != null) {
-                                newArtworkMap[song.id] = extracted
+                        val artFile = File(embeddedCacheDir, "${song.id}.jpg")
+                        var hasArt = existing?.hasEmbeddedArt ?: true
+                        if (!artFile.exists() && hasArt) {
+                            val ok = AudioMetadataHelper.extractEmbeddedArtwork(song.relativePath, artFile.absolutePath)
+                            if (ok) {
+                                newArtworkMap[song.id] = Uri.fromFile(artFile)
                             } else {
                                 hasArt = false
                             }
@@ -317,29 +291,7 @@ class AudioRepositoryImpl(
     override fun searchSongs(query: String): Flow<List<Song>> =
         getAllSongsFlow().map { list ->
             val trimmed = query.trim()
-            if (trimmed.isBlank()) {
-                list
-            } else if (NativeAudioDsp.isAvailable) {
-                ensureSearchIndexReady(list)
-                try {
-                    val matchedIds = NativeAudioDsp.searchIndexQuery(trimmed, 100)
-                    if (matchedIds != null && matchedIds.isNotEmpty()) {
-                        val byId = getSongsByIdMap(list)
-                        val result = ArrayList<Song>(matchedIds.size)
-                        for (id in matchedIds) {
-                            val song = byId[id]
-                            if (song != null) result.add(song)
-                        }
-                        result
-                    } else {
-                        emptyList()
-                    }
-                } catch (_: Throwable) {
-                    fallbackSearch(list, trimmed)
-                }
-            } else {
-                fallbackSearch(list, trimmed)
-            }
+            if (trimmed.isBlank()) list else fallbackSearch(list, trimmed)
         }
 
     private fun fallbackSearch(list: List<Song>, query: String): List<Song> {
@@ -444,28 +396,17 @@ class AudioRepositoryImpl(
         val uri = ContentUris.withAppendedId(collection, songId)
         var tagWriteSuccess = false
 
-        // 1. Try Scoped Storage ParcelFileDescriptor ("rw") first, then direct path fallback
-        if (NativeAudioDsp.isAvailable) {
-            try {
-                resolver.openFileDescriptor(uri, "rw")?.use { pfd ->
-                    tagWriteSuccess = NativeAudioDsp.writeAudioTagsFd(pfd.fd, title, artist, album)
-                }
-            } catch (sec: SecurityException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val sender = runCatching {
-                        MediaStore.createWriteRequest(resolver, listOf(uri)).intentSender
-                    }.getOrNull()
-                    if (sender != null) return@withContext TagUpdateResult.NeedsPermission(sender)
-                } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
-                    return@withContext TagUpdateResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
-                }
-            } catch (_: Throwable) {}
-
-            if (!tagWriteSuccess && song != null && song.relativePath.isNotBlank()) {
-                runCatching {
-                    tagWriteSuccess = NativeAudioDsp.writeAudioTags(song.relativePath, title, artist, album)
-                }
-            }
+        // 1. Try Scoped Storage URI write via jaudiotagger first, then direct path fallback
+        tagWriteSuccess = AudioMetadataHelper.writeAudioTagsUri(
+            context = context,
+            uri = uri,
+            fallbackPath = song?.relativePath ?: "",
+            title = title,
+            artist = artist,
+            album = album
+        )
+        if (!tagWriteSuccess && song != null && song.relativePath.isNotBlank()) {
+            tagWriteSuccess = AudioMetadataHelper.writeAudioTags(song.relativePath, title, artist, album)
         }
 
         // 2. Update MediaStore row
@@ -490,15 +431,8 @@ class AudioRepositoryImpl(
             false
         }
 
-        val overallSuccess = if (NativeAudioDsp.isAvailable) {
-            tagWriteSuccess && updatedInMediaStore
-        } else {
-            updatedInMediaStore
-        }
+        val overallSuccess = tagWriteSuccess && updatedInMediaStore
         if (overallSuccess) {
-            runCatching {
-                NativeAudioDsp.searchIndexAddOrUpdate(songId, title, artist, album)
-            }
             val currentList = songs.value
             songs.value = currentList.map { s ->
                 if (s.id == songId) {

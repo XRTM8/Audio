@@ -156,11 +156,7 @@ object UpdateInstaller {
         val currentSignatures: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val packageInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             val signingInfo = packageInfo.signingInfo ?: return false
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners.map { it.toByteArray() }
-            } else {
-                signingInfo.signingCertificateHistory.map { it.toByteArray() }
-            }
+            signingInfo.apkContentsSigners.map { it.toByteArray() }
         } else {
             @Suppress("DEPRECATION")
             val packageInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
@@ -182,11 +178,7 @@ object UpdateInstaller {
 
         val archiveSignatures: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = archiveInfo.signingInfo ?: return false
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners.map { it.toByteArray() }
-            } else {
-                signingInfo.signingCertificateHistory.map { it.toByteArray() }
-            }
+            signingInfo.apkContentsSigners.map { it.toByteArray() }
         } else {
             @Suppress("DEPRECATION")
             archiveInfo.signatures?.map { it.toByteArray() } ?: return false

@@ -41,7 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.otium.audio.audio.dsp.NativeAudioDsp
+import com.otium.audio.audio.dsp.AudioMetadataHelper
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.AccentGold
 import com.otium.audio.ui.theme.DarkCardBorder
@@ -68,11 +68,11 @@ fun TagEditorSheet(
     var artist by remember { mutableStateOf(song.artist) }
     var album by remember { mutableStateOf(song.album) }
 
-    var nativeDetails by remember { mutableStateOf<NativeAudioDsp.AudioFileDetails?>(null) }
+    var nativeDetails by remember { mutableStateOf<AudioMetadataHelper.AudioFileDetails?>(null) }
     LaunchedEffect(song.relativePath) {
         if (song.relativePath.isNotBlank()) {
             withContext(Dispatchers.IO) {
-                nativeDetails = NativeAudioDsp.readAudioMetadata(song.relativePath)
+                nativeDetails = AudioMetadataHelper.readAudioMetadata(song.relativePath)
             }
         }
     }

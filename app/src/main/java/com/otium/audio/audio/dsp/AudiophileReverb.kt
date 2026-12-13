@@ -24,22 +24,28 @@ class AudiophileReverb {
 
     private var sampleRateHz: Int = 44_100
 
-    // Prime-based delay lengths for Left and Right channels (decorrelated stereo)
+    // Base prime-based delay lengths at 44.1 kHz, scaled dynamically to active sampleRateHz
+    private val baseCombDelaysL = intArrayOf(1116, 1188, 1277, 1356)
+    private val baseCombDelaysR = intArrayOf(1138, 1211, 1297, 1378)
     private val combDelaysL = intArrayOf(1116, 1188, 1277, 1356)
     private val combDelaysR = intArrayOf(1138, 1211, 1297, 1378)
 
-    private val combBuffersL = Array(4) { FloatArray(2400) }
-    private val combBuffersR = Array(4) { FloatArray(2400) }
+    private val combBuffersL = Array(4) { FloatArray(6000) }
+    private val combBuffersR = Array(4) { FloatArray(6000) }
     private val combIndicesL = IntArray(4)
     private val combIndicesR = IntArray(4)
     private val combFilterL = FloatArray(4)
     private val combFilterR = FloatArray(4)
 
-    // Cascaded All-Pass Diffusers
-    private val allpassL1 = FloatArray(556)
-    private val allpassL2 = FloatArray(441)
-    private val allpassR1 = FloatArray(567)
-    private val allpassR2 = FloatArray(452)
+    // Cascaded All-Pass Diffusers (sized for up to 192 kHz)
+    private val allpassL1 = FloatArray(2500)
+    private val allpassL2 = FloatArray(2000)
+    private val allpassR1 = FloatArray(2550)
+    private val allpassR2 = FloatArray(2050)
+    private var allpassLenL1 = 556
+    private var allpassLenL2 = 441
+    private var allpassLenR1 = 567
+    private var allpassLenR2 = 452
     private var allpassIdxL1 = 0
     private var allpassIdxL2 = 0
     private var allpassIdxR1 = 0
@@ -55,6 +61,16 @@ class AudiophileReverb {
     fun configure(sampleRate: Int) {
         if (sampleRate > 0) {
             sampleRateHz = sampleRate
+            val scale = (sampleRate / 44_100f).coerceIn(0.25f, 4.35f)
+            for (i in 0 until 4) {
+                combDelaysL[i] = (baseCombDelaysL[i] * scale).toInt().coerceIn(16, combBuffersL[i].size - 1)
+                combDelaysR[i] = (baseCombDelaysR[i] * scale).toInt().coerceIn(16, combBuffersR[i].size - 1)
+            }
+            allpassLenL1 = (556 * scale).toInt().coerceIn(16, allpassL1.size - 1)
+            allpassLenL2 = (441 * scale).toInt().coerceIn(16, allpassL2.size - 1)
+            allpassLenR1 = (567 * scale).toInt().coerceIn(16, allpassR1.size - 1)
+            allpassLenR2 = (452 * scale).toInt().coerceIn(16, allpassR2.size - 1)
+            reset()
         }
     }
 
@@ -147,12 +163,12 @@ class AudiophileReverb {
         sumR *= 0.25f
 
         // 3. Cascaded Allpass Diffusers (Left)
-        val diffL1 = processAllpass(sumL, allpassL1, 556, 0)
-        val diffL2 = processAllpass(diffL1, allpassL2, 441, 1)
+        val diffL1 = processAllpass(sumL, allpassL1, allpassLenL1, 0)
+        val diffL2 = processAllpass(diffL1, allpassL2, allpassLenL2, 1)
 
         // 4. Cascaded Allpass Diffusers (Right)
-        val diffR1 = processAllpass(sumR, allpassR1, 567, 2)
-        val diffR2 = processAllpass(diffR1, allpassR2, 452, 3)
+        val diffR1 = processAllpass(sumR, allpassR1, allpassLenR1, 2)
+        val diffR2 = processAllpass(diffR1, allpassR2, allpassLenR2, 3)
 
         val dryAmount = 1f - (wetMix * 0.22f)
         val wetAmount = wetMix * 0.38f

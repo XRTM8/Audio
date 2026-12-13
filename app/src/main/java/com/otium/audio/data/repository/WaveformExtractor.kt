@@ -6,7 +6,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
-import com.otium.audio.audio.dsp.NativeAudioDsp
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -106,8 +105,7 @@ object WaveformExtractor {
             val bytes = pcmStream.toByteArray()
             if (bytes.size < 32 || stepsCompleted < (sampleSteps * 0.7f).toInt()) return null
 
-            NativeAudioDsp.extractWaveformPeaks(bytes, isFloatPcm, points)
-                ?: computePeaksKotlinFallback(bytes, isFloatPcm, points)
+            computePeaksKotlinFallback(bytes, isFloatPcm, points)
         } catch (_: Throwable) {
             null
         } finally {

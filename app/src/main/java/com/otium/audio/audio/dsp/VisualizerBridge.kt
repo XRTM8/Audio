@@ -11,13 +11,28 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sqrt
 
 /**
- * High-performance, zero-overhead visualizer bridge.
- * Dispatches real-time FFT spectrum frequency magnitudes computed in Rust
- * to UI visualizer widgets without touching or blocking the real-time audio thread.
+ * High-performance, zero-overhead pure-Kotlin visualizer bridge.
+ * Dispatches real-time 16-band Goertzel spectrum magnitudes and peak/RMS levels
+ * to UI visualizer widgets without blocking the real-time audio thread.
  */
 object VisualizerBridge {
+    data class PeakRmsLevels(
+        val peakLeft: Float,
+        val peakRight: Float,
+        val rmsLeft: Float,
+        val rmsRight: Float
+    )
+
+    private val BAND_CENTERS_HZ = floatArrayOf(
+        32f, 48f, 70f, 100f, 150f, 220f, 330f, 500f,
+        750f, 1100f, 1600f, 2400f, 3600f, 5400f, 8000f, 12000f
+    )
+
     private val emptyBands = FloatArray(16)
     private val _spectrumBands = MutableStateFlow(emptyBands)
     val spectrumBands: StateFlow<FloatArray> = _spectrumBands.asStateFlow()
@@ -25,16 +40,16 @@ object VisualizerBridge {
     private val _averageEnergy = MutableStateFlow(0f)
     val averageEnergy: StateFlow<Float> = _averageEnergy.asStateFlow()
 
-    private val defaultLevels = NativeAudioDsp.PeakRmsLevels(0f, 0f, 0f, 0f)
+    private val defaultLevels = PeakRmsLevels(0f, 0f, 0f, 0f)
     private val _peakLevels = MutableStateFlow(defaultLevels)
-    val peakLevels: StateFlow<NativeAudioDsp.PeakRmsLevels> = _peakLevels.asStateFlow()
+    val peakLevels: StateFlow<PeakRmsLevels> = _peakLevels.asStateFlow()
 
     var peakLeft: Float = 0f; private set
     var peakRight: Float = 0f; private set
     var rmsLeft: Float = 0f; private set
     var rmsRight: Float = 0f; private set
 
-    /** Controls whether audio samples and FFT analysis run; false when screen is off or app backgrounded */
+    /** Controls whether audio samples and spectrum analysis run; false when screen is off or app backgrounded */
     @Volatile var isUiVisible: Boolean = false
 
     // Double-buffered direct ByteBuffer snapshot for lock-free downmixed spectrum analysis
@@ -45,10 +60,8 @@ object VisualizerBridge {
     private val activeRef = AtomicReference(snapshotBufferB)
     @Volatile private var pendingCount = 0
     @Volatile private var hasPendingSamples = false
-    @Volatile private var activeEnginePtr = 0L
     @Volatile private var activeSampleRate = 44_100
 
-    private val scratchPeaks = FloatArray(4)
     private var workerJob: Job? = null
 
     /**
@@ -59,7 +72,6 @@ object VisualizerBridge {
         buffer: ByteBuffer,
         isFloat: Boolean,
         byteLength: Int,
-        enginePtr: Long,
         channels: Int = 2,
         sampleRateHz: Int = 44_100
     ) {
@@ -108,7 +120,6 @@ object VisualizerBridge {
         }
 
         pendingCount = count
-        activeEnginePtr = enginePtr
         activeSampleRate = sampleRateHz
 
         val oldActive = activeRef.getAndSet(target)
@@ -130,16 +141,8 @@ object VisualizerBridge {
                     val samples = activeRef.get()
                     val count = pendingCount.coerceIn(0, samples.size)
                     val slice = samples.copyOf(count)
-                    val bands = NativeAudioDsp.analyzeSpectrum(slice, 16)
-                    if (bands != null) {
-                        updateBands(bands)
-                    }
-                    val enginePtr = activeEnginePtr
-                    if (enginePtr != 0L) {
-                        if (NativeAudioDsp.readPeakLevelsDirect(enginePtr, scratchPeaks)) {
-                            updatePeakLevelsDirect(scratchPeaks)
-                        }
-                    }
+                    val bands = computeSpectrumGoertzel(slice, activeSampleRate)
+                    updateBands(bands)
                 }
             }
         }
@@ -151,6 +154,32 @@ object VisualizerBridge {
         reset()
     }
 
+    private fun computeSpectrumGoertzel(samples: FloatArray, sampleRateHz: Int): FloatArray {
+        val n = samples.size
+        if (n < 32) return FloatArray(16)
+        val sr = sampleRateHz.coerceAtLeast(8_000).toFloat()
+        val bands = FloatArray(16)
+        val norm = 2f / n
+
+        for (b in 0 until 16) {
+            val freq = BAND_CENTERS_HZ[b]
+            if (freq >= sr * 0.48f) continue
+            val omega = (2.0 * PI * freq / sr)
+            val coeff = (2.0 * cos(omega)).toFloat()
+            var q1 = 0f
+            var q2 = 0f
+            for (i in 0 until n) {
+                val q0 = coeff * q1 - q2 + samples[i]
+                q2 = q1
+                q1 = q0
+            }
+            val magSq = (q1 * q1 + q2 * q2 - q1 * q2 * coeff).coerceAtLeast(0f)
+            val mag = sqrt(magSq) * norm
+            bands[b] = (mag * 3.2f).coerceIn(0f, 1f)
+        }
+        return bands
+    }
+
     fun updateBands(bands: FloatArray) {
         _spectrumBands.value = bands
         var sum = 0f
@@ -160,7 +189,7 @@ object VisualizerBridge {
         _averageEnergy.value = (sum / bands.size.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
-    fun updatePeakLevels(levels: NativeAudioDsp.PeakRmsLevels) {
+    fun updatePeakLevels(levels: PeakRmsLevels) {
         peakLeft = levels.peakLeft
         peakRight = levels.peakRight
         rmsLeft = levels.rmsLeft
@@ -174,7 +203,7 @@ object VisualizerBridge {
             peakRight = levels[1]
             rmsLeft = levels[2]
             rmsRight = levels[3]
-            _peakLevels.value = NativeAudioDsp.PeakRmsLevels(levels[0], levels[1], levels[2], levels[3])
+            _peakLevels.value = PeakRmsLevels(levels[0], levels[1], levels[2], levels[3])
         }
     }
 

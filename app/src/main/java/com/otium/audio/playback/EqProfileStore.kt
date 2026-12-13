@@ -29,6 +29,13 @@ class EqProfileStore(context: Context) {
 
     fun save(device: String, state: EqualizerState, force: Boolean = false) {
         mainHandler.removeCallbacks(flushRunnable)
+        val prevDev = pendingDevice
+        val prevState = pendingState
+        if (prevDev != null && prevState != null && prevDev != device) {
+            pendingDevice = null
+            pendingState = null
+            writeNow(prevDev, prevState)
+        }
         val now = System.currentTimeMillis()
         if (!force && now - lastWrite < WRITE_INTERVAL_MS) {
             pendingDevice = device

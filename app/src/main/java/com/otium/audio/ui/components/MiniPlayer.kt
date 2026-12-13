@@ -162,41 +162,32 @@ fun MiniPlayer(
     )
 
     val isDark = LocalOtiumColors.current.isDark
-    val miniPlayerBg = if (isDark) DarkSurface else Color.White
+    val miniPlayerBg = if (isDark) com.otium.audio.ui.theme.DarkSheetBackground else Color.White
 
-    Column(
+    androidx.compose.material3.Surface(
+        color = miniPlayerBg.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(22.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, DarkCardBorder),
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
-            .background(miniPlayerBg) // Pure AMOLED Black (#000000) in Dark Mode, Pure Crisp White (#FFFFFF) in Light Mode
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { onPlayerClick() }
             )
     ) {
-        // Specular hairline divider to cleanly separate from song list
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.6.dp)
-                .background(DarkCardBorder)
-        )
-
-        // Precision progress bar with tactile thumb ("العتلة الاحترافية")
-        MiniPlayerProgressBar(
-            positionFlow = positionFlow,
-            durationMs = durationMs,
-            onSeekTo = onSeekTo
-        )
-
-        // Console row (70dp height, 52dp album art, full playback controls)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(70.dp)
-                .padding(start = 14.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Console row (64dp height, crisp ZOETX-style floating pill)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(start = 12.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Track Info Clickable Zone (Artwork + Title + Artist) - Opens large window instantly with zero latency
             Row(
                 modifier = Modifier
@@ -373,12 +364,20 @@ fun MiniPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next",
+                            contentDescription = "التالي",
                             tint = TextSecondary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
+            }
+
+            // Sleek bottom hairline progress bar inside the floating pill
+            MiniPlayerProgressBar(
+                positionFlow = positionFlow,
+                durationMs = durationMs,
+                onSeekTo = onSeekTo
+            )
             }
         }
     }
@@ -507,20 +506,22 @@ private fun MiniPlayerProgressBar(
                 )
             }
 
-            // 3. Tactile Thumb ("العتلة الاحترافية نفسها")
-            val thumbLeftOffsetPx = (thumbCenterPx - currentThumbSizePx / 2f)
-                .roundToInt()
-                .coerceIn(0, (totalWidthPx - currentThumbSizePx).roundToInt().coerceAtLeast(0))
+            // 3. Tactile Thumb (shown only while actively scrubbing so resting pill stays razor-clean)
+            if (isDragging) {
+                val thumbLeftOffsetPx = (thumbCenterPx - currentThumbSizePx / 2f)
+                    .roundToInt()
+                    .coerceIn(0, (totalWidthPx - currentThumbSizePx).roundToInt().coerceAtLeast(0))
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(x = thumbLeftOffsetPx, y = 0) }
-                    .align(Alignment.CenterStart)
-            ) {
-                PlayerScrubberThumb(
-                    isDragging = isDragging,
-                    currentSize = currentThumbSize
-                )
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x = thumbLeftOffsetPx, y = 0) }
+                        .align(Alignment.CenterStart)
+                ) {
+                    PlayerScrubberThumb(
+                        isDragging = true,
+                        currentSize = currentThumbSize
+                    )
+                }
             }
         }
     }

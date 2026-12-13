@@ -83,9 +83,9 @@ fun DeleteSongsDialog(
                                 runCatching { context.contentResolver.delete(uri, null, null) }
                             }
                         }
+                        onSongsDeleted?.invoke(songs)
+                        onDismiss()
                     }
-                    onSongsDeleted?.invoke(songs)
-                    onDismiss()
                 }
             }) {
                 Text("حذف", color = ErrorRed)

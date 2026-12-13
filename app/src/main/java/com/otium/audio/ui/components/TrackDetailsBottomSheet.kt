@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
-import com.otium.audio.audio.dsp.NativeAudioDsp
+import com.otium.audio.audio.dsp.AudioMetadataHelper
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.AccentCyan
 import com.otium.audio.ui.theme.AccentGold
@@ -92,7 +92,7 @@ fun TrackDetailsBottomSheet(
 
     LaunchedEffect(song) {
         withContext(Dispatchers.IO) {
-            val native = NativeAudioDsp.readAudioMetadata(song.relativePath)
+            val native = AudioMetadataHelper.readAudioMetadata(song.relativePath)
             val fallbackBitrate: Int
             val fallbackSampleRate: Int
             val fallbackFormat: String
