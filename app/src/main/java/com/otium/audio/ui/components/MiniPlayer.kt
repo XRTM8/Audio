@@ -166,13 +166,13 @@ fun MiniPlayer(
 
     androidx.compose.material3.Surface(
         color = miniPlayerBg.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, DarkCardBorder),
         shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -180,12 +180,11 @@ fun MiniPlayer(
             )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Console row (64dp height, crisp ZOETX-style floating pill)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(start = 12.dp, end = 10.dp),
+                    .height(60.dp)
+                    .padding(start = 10.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
             // Track Info Clickable Zone (Artwork + Title + Artist) - Opens large window instantly with zero latency
@@ -210,10 +209,10 @@ fun MiniPlayer(
                             scaleX = artScale
                             scaleY = artScale
                         }
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(DarkSurfaceVariant)
-                        .border(0.6.dp, DarkCardBorder, RoundedCornerShape(12.dp)),
+                        .border(0.6.dp, DarkCardBorder, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -273,10 +272,10 @@ fun MiniPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Skip Previous Button - Comfortable 44dp touch target
+                    // Skip Previous Button
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .graphicsLayer {
                                 scaleX = prevScale
                                 scaleY = prevScale
@@ -296,21 +295,21 @@ fun MiniPlayer(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = "Previous",
                             tint = TextSecondary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
                     val isDark = LocalOtiumColors.current.isDark
-                    // Tactile Play/Pause Circle with icon morph - Premium 48dp touch target
+                    // Tactile Play/Pause Circle
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(42.dp)
                             .graphicsLayer {
                                 scaleX = btnScale
                                 scaleY = btnScale
                             }
                             .shadow(
-                                elevation = if (isPlayPressed) 2.dp else 6.dp,
+                                elevation = if (isPlayPressed) 2.dp else 5.dp,
                                 shape = CircleShape,
                                 spotColor = if (isDark) Color(0x66FFFFFF) else Color(0x33000000)
                             )
@@ -338,15 +337,15 @@ fun MiniPlayer(
                                 imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (playing) "Pause" else "Play",
                                 tint = if (isDark) Color.Black else Color.White,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(23.dp)
                             )
                         }
                     }
 
-                    // Skip Next Button - Comfortable 44dp touch target
+                    // Skip Next Button
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .graphicsLayer {
                                 scaleX = nextScale
                                 scaleY = nextScale
@@ -366,10 +365,11 @@ fun MiniPlayer(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "التالي",
                             tint = TextSecondary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
+            }
             }
 
             // Sleek bottom hairline progress bar inside the floating pill
@@ -378,7 +378,6 @@ fun MiniPlayer(
                 durationMs = durationMs,
                 onSeekTo = onSeekTo
             )
-            }
         }
     }
 }

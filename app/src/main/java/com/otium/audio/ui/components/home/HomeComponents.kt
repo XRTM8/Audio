@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -157,12 +159,9 @@ private fun TopBarActionButton(
 
 @Composable
 fun HomeTopBar(
-    songCount: Int,
-    isEqualizerEnabled: Boolean,
+    titleText: String,
     availableUpdate: UpdateInfo?,
-    isDarkMode: Boolean = true,
-    onToggleDarkMode: () -> Unit = {},
-    onOpenEqualizer: () -> Unit,
+    showTrackActions: Boolean = true,
     onOpenSettings: () -> Unit,
     onOpenSort: () -> Unit = {},
     onStartSelection: () -> Unit = {},
@@ -175,12 +174,11 @@ fun HomeTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Clean single-line track count (no wrapping, clutter-free)
         Text(
-            text = "$songCount مقطع صوتي",
+            text = titleText,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
+                fontSize = 19.sp,
                 letterSpacing = (-0.2).sp
             ),
             color = TextPrimary,
@@ -189,22 +187,23 @@ fun HomeTopBar(
             modifier = Modifier.weight(1f, fill = false)
         )
 
-        // Clean ZOETX-style control cluster (3 essential actions)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TopBarActionButton(
-                icon = Icons.Default.Check,
-                contentDescription = "تحديد متعدد",
-                onClick = onStartSelection
-            )
+            if (showTrackActions) {
+                TopBarActionButton(
+                    icon = Icons.Default.Check,
+                    contentDescription = "تحديد متعدد",
+                    onClick = onStartSelection
+                )
 
-            TopBarActionButton(
-                icon = Icons.AutoMirrored.Filled.Sort,
-                contentDescription = "فرز",
-                onClick = onOpenSort
-            )
+                TopBarActionButton(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    contentDescription = "فرز",
+                    onClick = onOpenSort
+                )
+            }
 
             TopBarActionButton(
                 icon = Icons.Default.Settings,
@@ -343,57 +342,76 @@ fun HomeSearchBar(
     focusManager: FocusManager,
     modifier: Modifier = Modifier
 ) {
-        val isDark = LocalOtiumColors.current.isDark
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChanged,
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .height(46.dp),
-            placeholder = {
+    val isDark = LocalOtiumColors.current.isDark
+    val containerColor = if (isDark) Color(0xFF0E0E12) else Color(0xFFF3F5F8)
+    val borderColor = if (query.isNotEmpty()) {
+        if (isDark) Color(0x38FFFFFF) else Color(0x35000000)
+    } else {
+        DarkCardBorder
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(22.dp))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (query.isEmpty()) {
                 Text(
                     text = "بحث في $songCount مقطعاً، فناناً، ألبوماً...",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = TextSecondary.copy(alpha = 0.65f),
-                    fontSize = 12.5.sp
+                    maxLines = 1
                 )
-            },
-            leadingIcon = {
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChanged,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    color = TextPrimary
+                ),
+                cursorBrush = SolidColor(TextPrimary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (query.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChanged("") },
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Clear",
                     tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChanged("") }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            },
-            shape = RoundedCornerShape(23.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = if (isDark) Color(0xFF0C0C10) else Color(0xFFFFFFFF),
-                unfocusedContainerColor = if (isDark) Color(0xFF0C0C10) else Color(0xFFFFFFFF),
-                focusedBorderColor = if (isDark) Color(0x38FFFFFF) else Color(0x35000000),
-                unfocusedBorderColor = DarkCardBorder,
-                cursorColor = TextPrimary,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary
-            ),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
-        )
+            }
+        }
+    }
 }
 
 @Composable

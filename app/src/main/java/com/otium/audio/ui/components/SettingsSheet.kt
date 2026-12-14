@@ -2,59 +2,56 @@ package com.otium.audio.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,11 +60,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otium.audio.BuildConfig
@@ -75,20 +74,20 @@ import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.data.update.UpdateInfo
 import com.otium.audio.data.update.UpdateInstaller
 import com.otium.audio.playback.BatteryOptimizationHelper
-import com.otium.audio.ui.theme.SuccessGreen
 import com.otium.audio.ui.theme.AccentCyan
 import com.otium.audio.ui.theme.AccentGold
-import com.otium.audio.ui.theme.LocalOtiumColors
+import com.otium.audio.ui.theme.AccentTitaniumWhite
 import com.otium.audio.ui.theme.DarkCardBorder
-import com.otium.audio.ui.theme.DarkSurface
-import com.otium.audio.ui.theme.DarkSurfaceContainer
 import com.otium.audio.ui.theme.DarkSheetBackground
 import com.otium.audio.ui.theme.DarkSheetCard
 import com.otium.audio.ui.theme.DarkSheetCardBorder
 import com.otium.audio.ui.theme.DarkSheetScrim
-import com.otium.audio.ui.theme.AccentTitaniumWhite
+import com.otium.audio.ui.theme.DarkSurface
+import com.otium.audio.ui.theme.DarkSurfaceContainer
 import com.otium.audio.ui.theme.DarkSurfaceVariant
 import com.otium.audio.ui.theme.ErrorRed
+import com.otium.audio.ui.theme.LocalOtiumColors
+import com.otium.audio.ui.theme.SuccessGreen
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
@@ -98,6 +97,8 @@ import kotlinx.coroutines.launch
 fun SettingsSheet(
     trackCount: Int,
     availableUpdate: UpdateInfo?,
+    isDarkMode: Boolean = true,
+    onToggleDarkMode: () -> Unit = {},
     isSkipSilenceEnabled: Boolean = false,
     onToggleSkipSilence: (Boolean) -> Unit = {},
     isHiResFloatEnabled: Boolean = false,
@@ -156,7 +157,6 @@ fun SettingsSheet(
         }
     }
 
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -185,46 +185,28 @@ fun SettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .padding(horizontal = 20.dp, vertical = 4.dp)
         ) {
-            // Header Row
+            // ── Header ───────────────────────────────────────────────────────
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(DarkSheetCard)
-                            .border(1.dp, DarkSheetCardBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = AccentTitaniumWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "الإعدادات ومحرك الصوت",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        ),
-                        color = TextPrimary
-                    )
-                }
+                Text(
+                    text = "الإعدادات",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ),
+                    color = TextPrimary
+                )
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(DarkSurfaceVariant)
                         .clickable { onDismiss() },
@@ -232,142 +214,94 @@ fun SettingsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = "إغلاق",
                         tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // App Version Badge Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
+            // ── App Identity & Update Check Card ─────────────────────────────
+            SettingsGroupCard {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(DarkSurface),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = AccentGold,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Otium Audio",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "مشغّل صوتي محلي • الإصدار ${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Section: Automatic Updates
-            Text(
-                text = "تحديثات التطبيق",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = AccentGold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    // Manual Check Button
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    isCheckingUpdate = true
-                                    updateResultText = null
-                                    val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
-                                    isCheckingUpdate = false
-                                    if (result != null) {
-                                        latestFoundUpdate = result
-                                        updateResultText = "تحديث جديد متوفر: ${result.versionName}"
-                                    } else {
-                                        updateResultText = "أنت تستخدم أحدث إصدار متوفر بالفعل (v${BuildConfig.VERSION_NAME}) ✓"
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceContainer),
-                            shape = RoundedCornerShape(10.dp),
-                            enabled = !isCheckingUpdate
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DarkSurface),
+                            contentAlignment = Alignment.Center
                         ) {
-                            if (isCheckingUpdate) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = AccentGold
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("جاري الفحص...", color = TextPrimary)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = AccentGold
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("فحص التحديثات الآن", color = TextPrimary)
-                            }
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = AccentGold,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
-
-                        if (updateResultText != null) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
                             Text(
-                                text = updateResultText ?: "",
+                                text = "Otium Audio",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "الإصدار ${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (latestFoundUpdate != null) AccentGold else AccentCyan,
-                                modifier = Modifier.padding(start = 12.dp)
+                                color = TextSecondary
                             )
                         }
                     }
 
-                    // Found Update Banner
-                    AnimatedVisibility(visible = latestFoundUpdate != null) {
-                        latestFoundUpdate?.let { update ->
+                    SettingsActionPill(
+                        label = if (isCheckingUpdate) "جاري الفحص..." else "فحص التحديث",
+                        isLoading = isCheckingUpdate,
+                        enabled = !isCheckingUpdate,
+                        onClick = {
+                            scope.launch {
+                                isCheckingUpdate = true
+                                updateResultText = null
+                                val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+                                isCheckingUpdate = false
+                                if (result != null) {
+                                    latestFoundUpdate = result
+                                    updateResultText = "تحديث جديد متوفر: ${result.versionName}"
+                                } else {
+                                    updateResultText = "تستخدم أحدث إصدار متوفر ✓"
+                                }
+                            }
+                        }
+                    )
+                }
+
+                if (updateResultText != null && latestFoundUpdate == null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = updateResultText ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SuccessGreen
+                    )
+                }
+
+                AnimatedVisibility(visible = latestFoundUpdate != null) {
+                    latestFoundUpdate?.let { update ->
+                        Column {
                             Spacer(modifier = Modifier.height(12.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(AccentGold.copy(alpha = 0.15f))
-                                    .border(1.dp, AccentGold.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(14.dp)
+                                    .background(AccentGold.copy(alpha = 0.12f))
+                                    .border(1.dp, AccentGold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
                             ) {
                                 Column {
                                     Text(
@@ -375,19 +309,20 @@ fun SettingsSheet(
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = AccentGold
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = update.releaseNotes.take(160) + if (update.releaseNotes.length > 160) "..." else "",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextPrimary
-                                    )
+                                    if (update.releaseNotes.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = update.releaseNotes.take(140) + if (update.releaseNotes.length > 140) "..." else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
                                         onClick = {
                                             if (!update.isDirectApk) {
                                                 UpdateChecker.openDownload(context, update.releasePageUrl)
                                             } else if (!UpdateInstaller.canInstallPackages(context)) {
-                                                // Android 8+ requires a per-app grant before we may install.
                                                 UpdateInstaller.requestInstallPermission(context)
                                                 updateProblem = "اسمح للتطبيق بتثبيت الحزم ثم أعد المحاولة"
                                             } else {
@@ -404,7 +339,7 @@ fun SettingsSheet(
                                                     }
                                                     isDownloading = false
                                                     if (apk == null) {
-                                                        updateProblem = "تعذّر التنزيل أو التحقق من توقيع التحديث وسلامته"
+                                                        updateProblem = "تعذّر التنزيل أو التحقق من التحديث"
                                                     } else if (!UpdateInstaller.install(context, apk)) {
                                                         updateProblem = "تعذّر فتح المثبّت"
                                                     }
@@ -416,24 +351,22 @@ fun SettingsSheet(
                                             containerColor = AccentGold,
                                             contentColor = MaterialTheme.colorScheme.onPrimary
                                         ),
-                                        shape = RoundedCornerShape(8.dp)
+                                        shape = RoundedCornerShape(10.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.SystemUpdate,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            if (isDownloading) "جاري التنزيل… $downloadProgress٪"
-                                            else "تحديث الآن",
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            fontWeight = FontWeight.Bold
+                                            if (isDownloading) "جاري التنزيل… $downloadProgress٪" else "تحديث الآن",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
                                         )
                                     }
                                     updateProblem?.let { message ->
-                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(message, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
                                     }
                                 }
@@ -443,16 +376,24 @@ fun SettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Section: Library Management
-            Text(
-                text = "إدارة وسائط المكتبة",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = AccentGold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            // ── Section: Appearance ──────────────────────────────────────────
+            SettingsSectionLabel("المظهر")
+            SettingsGroupCard {
+                SettingsSwitchRow(
+                    title = "الوضع الداكن",
+                    subtitle = "مظهر أسود عميق مناسب لشاشات OLED",
+                    checked = isDarkMode,
+                    onCheckedChange = { onToggleDarkMode() },
+                    switchColors = studioSwitchColors
+                )
+            }
 
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // ── Section: Library Management ──────────────────────────────────
+            SettingsSectionLabel("المكتبة والملفات")
             val infiniteTransition = rememberInfiniteTransition(label = "rescan_rotation")
             val rotationAngle by infiniteTransition.animateFloat(
                 initialValue = 0f,
@@ -463,486 +404,216 @@ fun SettingsSheet(
                 label = "rescan_angle"
             )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "فهرسة الملفات الصوتية",
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "$trackCount مسار صوتي مفهرس في المكتبة",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-
-                        Button(
-                            onClick = onRescanLibrary,
-                            enabled = !isScanning,
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceContainer),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .then(if (isScanning) Modifier.rotate(rotationAngle) else Modifier),
-                                tint = AccentGold
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isScanning) "جاري الفحص..." else "فحص الآن",
-                                color = TextPrimary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Minimum Duration Filter Chips
-                    Text(
-                        text = "تصفية المقاطع الصوتية القصيرة",
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "إخفاء الملاحظات الصوتية والمؤثرات الأقصر من هذه المدة تلقائياً",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val durationOptions = listOf(
-                        0 to "الكل (0ث)",
-                        10 to "10 ثوانٍ",
-                        30 to "30 ثانية",
-                        60 to "60 ثانية"
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        durationOptions.forEach { (sec, label) ->
-                            val isSelected = minDurationSeconds == sec
-                            val pillBg = if (isSelected) {
-                                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-                            } else {
-                                if (isDark) DarkSurfaceContainer else Color(0xFFF1F4F8)
-                            }
-                            val pillBorder = if (isSelected) {
-                                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-                            } else {
-                                DarkSheetCardBorder
-                            }
-                            val pillTextColor = if (isSelected) {
-                                if (isDark) Color.Black else Color.White
-                            } else {
-                                TextSecondary
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(pillBg)
-                                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSetMinDurationSeconds(sec)
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = pillTextColor
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Backup & Restore Row
-                    Text(
-                        text = "النسخ الاحتياطي للقوائم والمفضلة",
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "تصدير أو استعادة جميع قوائم التشغيل والأغاني المفضلة بصيغة ملف JSON",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                onExportBackup { json ->
-                                    if (!json.isNullOrBlank()) {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/json"
-                                            putExtra(Intent.EXTRA_SUBJECT, "otium_backup.json")
-                                            putExtra(Intent.EXTRA_TEXT, json)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة أو حفظ النسخة الاحتياطية"))
-                                        backupStatusText = "تم تصدير النسخة الاحتياطية بنجاح ✓"
-                                    } else {
-                                        backupStatusText = "تعذّر تصدير النسخة الاحتياطية"
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceContainer),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = AccentGold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("تصدير النسخة", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                        }
-
-                        Button(
-                            onClick = {
-                                filePickerLauncher.launch("application/json")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceContainer),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = AccentCyan
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("استعادة", style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 1)
-                        }
-                    }
-
-                    if (backupStatusText != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = backupStatusText ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (backupStatusText!!.contains("✓")) SuccessGreen else ErrorRed
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Section: Playback & Audio
-            Text(
-                text = "تشغيل الصوت",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = AccentGold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    // Open Equalizer Shortcut
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onDismiss()
-                                onOpenEqualizer()
-                            }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(imageVector = Icons.Default.Equalizer, contentDescription = null, tint = AccentGold)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("المعادل الصوتي والمؤثرات", fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                Text("المعادل الصوتي، تضخيم البيس، الصدى، والكورال", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            }
-                        }
-                        Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Silence Skipping Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "تخطي الصمت التلقائي",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(text = "Skip Silence", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "تجاوز فترات الصمت الرقمي في بدايات ونهايات المسارات دون تقطيع",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isSkipSilenceEnabled,
-                            onCheckedChange = onToggleSkipSilence,
-                            colors = studioSwitchColors
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Hi-Res 32-Bit Float Audio Output Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "إخراج صوت عالي الدقة",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(text = "32-Bit Float", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "إرسال تيار الصوت بصيغة Float نقية لمنع تشويه التكميم وتفادي تقليص عينات 24-bit إلى 16-bit",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isHiResFloatEnabled,
-                            onCheckedChange = onToggleHiResFloat,
-                            colors = studioSwitchColors
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Loudness Normalization Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "تسوية علو الصوت",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isDark) Color(0x22FFFFFF) else Color(0xFFE8EDF5))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(text = "Normalization", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "موازنة ديناميكية لحجم الصوت لتجنب الارتفاع أو الانخفاض المفاجئ بين المسارات المختلفة",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isLoudnessNormalizationEnabled,
-                            onCheckedChange = onToggleLoudnessNormalization,
-                            colors = studioSwitchColors
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "تلاشي الانتقال بين المقاطع",
-                            fontWeight = FontWeight.SemiBold,
+                            text = "فهرسة الملفات الصوتية",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                             color = TextPrimary
                         )
+                        Text(
+                            text = "$trackCount مقطع مفهرس حالياً",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "انتقال متداخل ناعم ومتلاشٍ بين المسارات لتفادي الانقطاع المفاجئ للصوت",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+
+                    SettingsActionPill(
+                        label = if (isScanning) "جاري الفحص..." else "فحص الآن",
+                        icon = Icons.Default.Refresh,
+                        iconRotation = if (isScanning) rotationAngle else 0f,
+                        enabled = !isScanning,
+                        onClick = onRescanLibrary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val crossfadeOptions = listOf(
-                        0 to "معطل (0ث)",
-                        2 to "2 ثوانٍ",
-                        4 to "4 ثوانٍ",
-                        6 to "6 ثوانٍ"
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        crossfadeOptions.forEach { (sec, label) ->
-                            val isSelected = crossfadeSeconds == sec
-                            val pillBg = if (isSelected) {
-                                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-                            } else {
-                                if (isDark) DarkSurfaceContainer else Color(0xFFF1F4F8)
-                            }
-                            val pillBorder = if (isSelected) {
-                                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-                            } else {
-                                DarkSheetCardBorder
-                            }
-                            val pillTextColor = if (isSelected) {
-                                if (isDark) Color.Black else Color.White
-                            } else {
-                                TextSecondary
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(pillBg)
-                                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSetCrossfadeSeconds(sec)
+                }
+
+                SettingsCardDivider()
+
+                Text(
+                    text = "تصفية المقاطع القصيرة",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                    color = TextPrimary
+                )
+                Text(
+                    text = "إخفاء الملاحظات الصوتية والمؤثرات الأقصر من المدة المختارة",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingsSegmentedRow(
+                    options = listOf(0 to "الكل", 10 to "10 ث", 30 to "30 ث", 60 to "60 ث"),
+                    selectedValue = minDurationSeconds,
+                    onSelect = onSetMinDurationSeconds
+                )
+
+                SettingsCardDivider()
+
+                Text(
+                    text = "النسخ الاحتياطي",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                    color = TextPrimary
+                )
+                Text(
+                    text = "حفظ أو استعادة قوائم التشغيل والمفضلة (JSON)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SettingsActionPill(
+                        label = "تصدير",
+                        icon = Icons.Default.Share,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onExportBackup { json ->
+                                if (!json.isNullOrBlank()) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_SUBJECT, "otium_backup.json")
+                                        putExtra(Intent.EXTRA_TEXT, json)
                                     }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = pillTextColor
-                                )
+                                    context.startActivity(Intent.createChooser(shareIntent, "حفظ النسخة الاحتياطية"))
+                                    backupStatusText = "تم تصدير النسخة الاحتياطية بنجاح ✓"
+                                } else {
+                                    backupStatusText = "تعذّر تصدير النسخة الاحتياطية"
+                                }
                             }
                         }
-                    }
+                    )
+                    SettingsActionPill(
+                        label = "استعادة",
+                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        iconTint = AccentCyan,
+                        modifier = Modifier.weight(1f),
+                        onClick = { filePickerLauncher.launch("application/json") }
+                    )
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = DarkCardBorder.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
+                if (backupStatusText != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = backupStatusText ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (backupStatusText!!.contains("✓")) SuccessGreen else ErrorRed
+                    )
+                }
+            }
 
-                    // Resume on Headset Connect Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // ── Section: Audio Engine & Playback ─────────────────────────────
+            SettingsSectionLabel("محرك الصوت والتشغيل")
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onDismiss()
+                            onOpenEqualizer()
+                        }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(imageVector = Icons.Default.Equalizer, contentDescription = null, tint = AccentGold)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
                             Text(
-                                text = "استئناف التشغيل عند توصيل السماعات",
-                                fontWeight = FontWeight.SemiBold,
+                                text = "المعادل الصوتي والمؤثرات",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                                 color = TextPrimary
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "استئناف الصوت تلقائياً عند اقتران سماعات البلوتوث أو إدخال كابل السماعة السلكية",
+                                text = "ترددات الصوت، البيس، الصدى، والمسرح الصوتي",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
                         }
-                        Switch(
-                            checked = isResumeOnHeadsetConnect,
-                            onCheckedChange = onToggleResumeOnHeadsetConnect,
-                            colors = studioSwitchColors
-                        )
                     }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
+
+                SettingsCardDivider()
+
+                SettingsSwitchRow(
+                    title = "تخطي الصمت التلقائي",
+                    subtitle = "تجاوز الصمت في بدايات ونهايات المقاطع",
+                    checked = isSkipSilenceEnabled,
+                    onCheckedChange = onToggleSkipSilence,
+                    switchColors = studioSwitchColors
+                )
+
+                SettingsCardDivider()
+
+                SettingsSwitchRow(
+                    title = "إخراج صوت 32-Bit Float",
+                    subtitle = "معالجة فائقة الدقة تمنع تشويه التكميم",
+                    checked = isHiResFloatEnabled,
+                    onCheckedChange = onToggleHiResFloat,
+                    switchColors = studioSwitchColors
+                )
+
+                SettingsCardDivider()
+
+                SettingsSwitchRow(
+                    title = "تسوية مستوى الصوت",
+                    subtitle = "موازنة تلقائية لعلو الصوت بين المقاطع",
+                    checked = isLoudnessNormalizationEnabled,
+                    onCheckedChange = onToggleLoudnessNormalization,
+                    switchColors = studioSwitchColors
+                )
+
+                SettingsCardDivider()
+
+                Text(
+                    text = "تلاشي الانتقال بين المقاطع",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                    color = TextPrimary
+                )
+                Text(
+                    text = "دمج سلس عند الانتقال من مقطع إلى آخر",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingsSegmentedRow(
+                    options = listOf(0 to "معطل", 2 to "2 ث", 4 to "4 ث", 6 to "6 ث"),
+                    selectedValue = crossfadeSeconds,
+                    onSelect = onSetCrossfadeSeconds
+                )
+
+                SettingsCardDivider()
+
+                SettingsSwitchRow(
+                    title = "الاستئناف عند توصيل السماعات",
+                    subtitle = "تشغيل تلقائي عند اقتران البلوتوث أو السلك",
+                    checked = isResumeOnHeadsetConnect,
+                    onCheckedChange = onToggleResumeOnHeadsetConnect,
+                    switchColors = studioSwitchColors
+                )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Section: Battery Optimization & Uninterrupted Playback
-            Text(
-                text = "استقرار التشغيل في الخلفية",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = AccentGold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
+            // ── Section: System & About ──────────────────────────────────────
+            SettingsSectionLabel("النظام وحول التطبيق")
             val isBatteryExempt = remember { BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context) }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
+            SettingsGroupCard {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -951,25 +622,23 @@ fun SettingsSheet(
                                 BatteryOptimizationHelper.requestIgnoreBatteryOptimization(context)
                             }
                         }
-                        .padding(16.dp),
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = if (isBatteryExempt) "محمي من الإيقاف في الخلفية ✓" else "السماح بالتشغيل الدائم في الخلفية",
-                            fontWeight = FontWeight.Bold,
+                            text = if (isBatteryExempt) "محمي من الإيقاف في الخلفية ✓" else "السماح بالتشغيل في الخلفية",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                             color = if (isBatteryExempt) SuccessGreen else TextPrimary
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (isBatteryExempt) "التطبيق مستثنى من توفير الطاقة ولن يتوقف الصوت في الخلفية." else "اضغط هنا لإلغاء قيود بطارية النظام ومنع توقف الصوت عند إغلاق الشاشة.",
+                            text = if (isBatteryExempt) "التطبيق مستثنى من قيود البطارية" else "اضغط لإلغاء قيود البطارية ومنع انقطاع الصوت",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                     }
                     if (!isBatteryExempt) {
-                        Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = null,
@@ -978,38 +647,221 @@ fun SettingsSheet(
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+                SettingsCardDivider()
 
-            // Section: About & Project
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XRTM8/Audio"))
-                        context.startActivity(browserIntent)
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSheetCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSheetCardBorder)
-            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .clickable {
+                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XRTM8/Audio"))
+                            context.startActivity(browserIntent)
+                        }
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("مشروع Otium Audio على GitHub", fontWeight = FontWeight.Bold, color = TextPrimary)
-                        Text("مستودع المشروع والتحديثات الرسمية", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Otium Audio على GitHub",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "المستودع الرسمي وسجل التحديثات",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
                     }
-                    Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = AccentGold)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = AccentGold,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.5.sp
+        ),
+        color = AccentGold,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroupCard(
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = DarkSheetCard,
+        border = BorderStroke(1.dp, DarkSheetCardBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun SettingsCardDivider() {
+    Spacer(modifier = Modifier.height(12.dp))
+    HorizontalDivider(thickness = 0.6.dp, color = DarkCardBorder.copy(alpha = 0.55f))
+    Spacer(modifier = Modifier.height(12.dp))
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    switchColors: androidx.compose.material3.SwitchColors
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                color = TextPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = switchColors
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionPill(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconTint: Color = AccentGold,
+    iconRotation: Float = 0f,
+    isLoading: Boolean = false,
+    enabled: Boolean = true
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        color = DarkSurfaceContainer,
+        border = BorderStroke(1.dp, DarkSheetCardBorder),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = AccentGold
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .then(if (iconRotation != 0f) Modifier.rotate(iconRotation) else Modifier)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSegmentedRow(
+    options: List<Pair<Int, String>>,
+    selectedValue: Int,
+    onSelect: (Int) -> Unit
+) {
+    val isDark = LocalOtiumColors.current.isDark
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = selectedValue == value
+            val pillBg = if (isSelected) {
+                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
+            } else {
+                if (isDark) DarkSurfaceContainer else Color(0xFFF1F4F8)
+            }
+            val pillBorder = if (isSelected) {
+                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
+            } else {
+                DarkSheetCardBorder
+            }
+            val pillTextColor = if (isSelected) {
+                if (isDark) Color.Black else Color.White
+            } else {
+                TextSecondary
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pillBg)
+                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
+                    .clickable { onSelect(value) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = pillTextColor,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

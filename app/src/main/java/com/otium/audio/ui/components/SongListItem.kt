@@ -349,9 +349,9 @@ fun SongListItem(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                val subtitleAnnotated = remember(song.subtitle, searchQuery, subtitleDefaultColor, highlightColor) {
+                val artistAnnotated = remember(song.artist, searchQuery, subtitleDefaultColor, highlightColor) {
                     buildHighlightedText(
-                        text = song.subtitle,
+                        text = song.artist,
                         query = searchQuery,
                         defaultColor = subtitleDefaultColor,
                         highlightColor = highlightColor
@@ -359,10 +359,24 @@ fun SongListItem(
                 }
 
                 Text(
-                    text = subtitleAnnotated,
+                    text = artistAnnotated,
                     style = SubtitleStyle,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                Text(
+                    text = " · ",
+                    style = SubtitleStyle,
+                    color = subtitleDefaultColor
+                )
+
+                Text(
+                    text = song.formattedDuration,
+                    style = SubtitleStyle.copy(textDirection = TextDirection.Ltr),
+                    color = subtitleDefaultColor,
+                    maxLines = 1
                 )
             }
         }

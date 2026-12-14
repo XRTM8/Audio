@@ -344,13 +344,23 @@ fun HomeScreen(
                         }
                     )
                 } else {
+                    val hasDrilldown = uiState.selectedPlaylist != null ||
+                        uiState.selectedFolder != null ||
+                        uiState.selectedArtist != null ||
+                        uiState.selectedAlbum != null
+                    val topBarTitle = when {
+                        uiState.isSearching -> "نتائج البحث (${displayedSongs.size})"
+                        !isLibrarySection || hasDrilldown -> "${uiState.songs.size} مقطع صوتي"
+                        uiState.selectedTab == LibraryTab.ARTISTS -> "الفنانين (${uiState.artists.size})"
+                        uiState.selectedTab == LibraryTab.ALBUMS -> "الألبومات (${uiState.albums.size})"
+                        uiState.selectedTab == LibraryTab.PLAYLISTS -> "قوائم التشغيل (${uiState.playlists.size})"
+                        uiState.selectedTab == LibraryTab.FOLDERS -> "المجلدات (${uiState.folders.size})"
+                        else -> "المكتبة"
+                    }
                     HomeTopBar(
-                        songCount = uiState.songs.size,
-                        isEqualizerEnabled = uiState.equalizerState.isEnabled,
+                        titleText = topBarTitle,
                         availableUpdate = uiState.availableUpdate,
-                        isDarkMode = uiState.isDarkMode,
-                        onToggleDarkMode = onToggleDarkMode,
-                        onOpenEqualizer = onOpenEqualizer,
+                        showTrackActions = !isLibrarySection || hasDrilldown || uiState.isSearching,
                         onOpenSettings = { showSettings = true },
                         onOpenSort = { showSortSheet = true },
                         onStartSelection = { onStartSelection(null) }
@@ -781,6 +791,8 @@ fun HomeScreen(
                 SettingsSheet(
                     trackCount = uiState.songs.size,
                     availableUpdate = uiState.availableUpdate,
+                    isDarkMode = uiState.isDarkMode,
+                    onToggleDarkMode = onToggleDarkMode,
                     isSkipSilenceEnabled = uiState.playbackState.isSkipSilenceEnabled,
                     onToggleSkipSilence = onToggleSkipSilence,
                     isHiResFloatEnabled = uiState.playbackState.isHiResFloatEnabled,
