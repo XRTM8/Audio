@@ -87,14 +87,15 @@ fun NowPlayingTopBar(
     )
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
-            IconButton(onClick = onCollapse) {
+            IconButton(
+                onClick = onCollapse,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Collapse",
@@ -104,13 +105,14 @@ fun NowPlayingTopBar(
             }
 
             val isDark = LocalOtiumColors.current.isDark
-            // Lossless Audio Badge Pill
+            // Truly Centered Lossless / Format Badge Pill
             Box(
                 modifier = Modifier
+                    .align(Alignment.Center)
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (isDark) DarkSurfaceContainer.copy(alpha = 0.9f) else Color(0xFFEFF2F7))
                     .border(0.6.dp, DarkCardBorder, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = audioFormatBadge,
@@ -121,7 +123,10 @@ fun NowPlayingTopBar(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
                 IconButton(onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleFavorite()
@@ -136,15 +141,6 @@ fun NowPlayingTopBar(
                                 scaleY = favScale
                             }
                             .size(22.dp)
-                    )
-                }
-
-                IconButton(onClick = onOpenEqualizer) {
-                    Icon(
-                        imageVector = Icons.Default.Equalizer,
-                        contentDescription = "Equalizer",
-                        tint = if (isEqualizerEnabled) AccentGold else TextSecondary,
-                        modifier = Modifier.size(22.dp)
                     )
                 }
 

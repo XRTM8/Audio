@@ -337,7 +337,7 @@ fun SelectionTopBar(
 @Composable
 fun HomeSearchBar(
     query: String,
-    songCount: Int,
+    placeholderText: String,
     onQueryChanged: (String) -> Unit,
     focusManager: FocusManager,
     modifier: Modifier = Modifier
@@ -374,7 +374,7 @@ fun HomeSearchBar(
         ) {
             if (query.isEmpty()) {
                 Text(
-                    text = "بحث في $songCount مقطعاً، فناناً، ألبوماً...",
+                    text = placeholderText,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = TextSecondary.copy(alpha = 0.65f),
                     maxLines = 1
@@ -442,8 +442,7 @@ fun HomeFilterPills(
                 listOf(
                     LibraryTab.TRACKS to "الكل",
                     LibraryTab.FAVORITES to "المفضلة",
-                    LibraryTab.RECENTLY_ADDED to "المضافة حديثاً",
-                    LibraryTab.MOST_PLAYED to "الأكثر استماعاً"
+                    LibraryTab.RECENTLY_ADDED to "حديثة"
                 )
             }
         }

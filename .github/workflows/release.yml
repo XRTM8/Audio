@@ -37,7 +37,7 @@ jobs:
           chmod +x gradlew
 
       - name: Run Unit Tests & Lint
-        run: ./gradlew testGithubDebugUnitTest lintGithubDebug --stacktrace
+        run: ./gradlew testDebugUnitTest lintDebug --stacktrace
 
       - name: Decode Release Keystore (if configured)
         env:

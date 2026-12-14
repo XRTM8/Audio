@@ -578,8 +578,8 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .fillMaxHeight(),
-                                    contentPadding = PaddingValues(horizontal = 42.dp),
-                                    pageSpacing = 16.dp,
+                                    contentPadding = PaddingValues(horizontal = 28.dp),
+                                    pageSpacing = 14.dp,
                                     beyondViewportPageCount = 1,
                                     key = { page ->
                                         if (page in playlist.indices) "${playlist[page].id}_$page" else "$page"
@@ -731,7 +731,11 @@ fun NowPlayingScreen(
                             modifier = Modifier.basicMarquee()
                         )
 
-                        val displaySpecs = audioSpecs ?: targetSong.audioFormatBadge
+                        val rawSpecs = audioSpecs ?: ""
+                        val displaySpecs = rawSpecs
+                            .removePrefix("${targetSong.audioFormatBadge} • ")
+                            .removePrefix("${targetSong.audioFormatBadge} · ")
+                            .trim()
                         val isLosslessOrHiRes = remember(targetSong, audioSpecs) {
                             val badge = targetSong.audioFormatBadge.uppercase()
                             val spec = (audioSpecs ?: "").uppercase()
@@ -833,6 +837,50 @@ fun NowPlayingScreen(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                // ── Clean Quick Action Bar (Queue, Lyrics, EQ, Sleep Timer) ──
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { showQueue = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = "قائمة الانتظار",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(onClick = { showLyrics = !showLyrics }) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = "الكلمات",
+                            tint = if (showLyrics) AccentGold else TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(onClick = { showEqualizer = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Equalizer,
+                            contentDescription = "المعادل",
+                            tint = if (equalizerState.isEnabled) AccentGold else TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(onClick = { showSleepTimer = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = "مؤقت النوم",
+                            tint = if (sleepTimerState.isActive) AccentGold else TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
             // ── More Actions Sheet ──────────────────────────────────────────

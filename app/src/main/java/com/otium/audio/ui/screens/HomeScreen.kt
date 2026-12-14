@@ -366,9 +366,14 @@ fun HomeScreen(
                         onStartSelection = { onStartSelection(null) }
                     )
 
+                    val searchPlaceholder = when {
+                        isLibrarySection && !hasDrilldown -> "ابحث في المكتبة..."
+                        else -> "ابحث في ${uiState.songs.size} مقطعاً..."
+                    }
+
                     HomeSearchBar(
                         query = uiState.searchQuery,
-                        songCount = uiState.songs.size,
+                        placeholderText = searchPlaceholder,
                         onQueryChanged = onSearchQueryChanged,
                         focusManager = focusManager
                     )

@@ -39,6 +39,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -110,13 +114,15 @@ fun EqualizerSheet(
             uncheckedBorderColor = Color.Transparent
         )
 
+        var selectedStudioTab by remember { mutableIntStateOf(0) }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 6.dp)
         ) {
-            // ── 1. Header Row: DSP Mastering Console ──────────────────────────────
+            // ── 1. Clean Studio Header ────────────────────────────────────────
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -126,57 +132,31 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
+                    Text(
+                        text = "الاستوديو الصوتي",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(DarkSheetCard)
-                            .border(1.dp, DarkSheetCardBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Equalizer,
-                            contentDescription = null,
-                            tint = AccentTitaniumWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "المعادل الصوتي",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            ),
-                            color = TextPrimary,
-                            maxLines = 1
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (state.isEnabled) SuccessGreen.copy(alpha = 0.18f)
-                                        else TextSecondary.copy(alpha = 0.15f)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                            ) {
-                                Text(
-                                    text = if (state.isEnabled) "مفعّل" else "متوقف",
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (state.isEnabled) SuccessGreen else TextSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "10 نطاقات • معالجة فورية",
-                                fontSize = 11.sp,
-                                color = TextSecondary,
-                                maxLines = 1
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (state.isEnabled) SuccessGreen.copy(alpha = 0.16f)
+                                else TextSecondary.copy(alpha = 0.14f)
                             )
-                        }
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (state.isEnabled) "مفعّل" else "متوقف",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.isEnabled) SuccessGreen else TextSecondary
+                        )
                     }
                 }
 
@@ -193,7 +173,50 @@ fun EqualizerSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // ── 2-Tab Studio Segmented Control ────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DarkSheetCard)
+                    .border(1.dp, DarkSheetCardBorder, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("المعادل (EQ)" to 0, "المؤثرات (FX)" to 1).forEach { (tabLabel, tabIdx) ->
+                    val isTabSelected = selectedStudioTab == tabIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isTabSelected) {
+                                    if (isDark) Color.White else Color(0xFF0F1115)
+                                } else Color.Transparent
+                            )
+                            .clickable { selectedStudioTab = tabIdx }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp
+                            ),
+                            color = if (isTabSelected) {
+                                if (isDark) Color.Black else Color.White
+                            } else TextSecondary
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
+
+            if (selectedStudioTab == 0) {
 
             // ── 2. Presets & Instant Flat Reset Strip ─────────────────────────────
             Row(
@@ -459,7 +482,7 @@ fun EqualizerSheet(
                             text = if (state.isAutoPreAmpEnabled && state.effectivePreAmpDb != state.preAmpDb) {
                                 String.format(
                                     Locale.US,
-                                    "حماية نشطة: الكسب الفعلي \u202A%+.1f dB\u202C",
+                                    "حماية نشطة: الكسب الفعلي \u2066%+.1f dB\u2069",
                                     state.effectivePreAmpDb
                                 )
                             } else {
@@ -478,7 +501,7 @@ fun EqualizerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            } else {
 
             // ── 6. Dynamic Acoustics & Spatial Processing Card ────────────────────
             Row(
@@ -764,6 +787,8 @@ fun EqualizerSheet(
                         colors = eqSwitchColors
                     )
                 }
+            }
+
             }
 
             Spacer(modifier = Modifier.height(28.dp))

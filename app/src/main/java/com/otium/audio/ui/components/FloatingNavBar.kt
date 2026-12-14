@@ -2,11 +2,15 @@ package com.otium.audio.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +22,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otium.audio.ui.theme.DarkCardBorder
-import com.otium.audio.ui.theme.DarkSheetBackground
+import com.otium.audio.ui.theme.DarkSurface
 import com.otium.audio.ui.theme.TextSecondary
 
 enum class OtiumSection { TRACKS, LIBRARY, STUDIO }
@@ -50,51 +55,48 @@ fun FloatingNavBar(
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
-        color = DarkSheetBackground.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(26.dp),
-        border = BorderStroke(1.dp, DarkCardBorder),
-        shadowElevation = 8.dp,
-        modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .fillMaxWidth()
+        color = DarkSurface.copy(alpha = 0.96f),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NavPillItem(
-                label = "الأغاني",
-                icon = Icons.Default.MusicNote,
-                selected = currentSection == OtiumSection.TRACKS,
-                onClick = {
-                    if (currentSection == OtiumSection.TRACKS) onTracksReselect()
-                    else onSelectSection(OtiumSection.TRACKS)
-                },
-                modifier = Modifier.weight(1f)
-            )
-            NavPillItem(
-                label = "المكتبة",
-                icon = Icons.Default.LibraryMusic,
-                selected = currentSection == OtiumSection.LIBRARY,
-                onClick = { onSelectSection(OtiumSection.LIBRARY) },
-                modifier = Modifier.weight(1f)
-            )
-            NavPillItem(
-                label = "الاستوديو",
-                icon = Icons.Default.Tune,
-                selected = currentSection == OtiumSection.STUDIO,
-                showBadge = hasUpdateBadge,
-                onClick = { onSelectSection(OtiumSection.STUDIO) },
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStudioLongPress()
-                },
-                modifier = Modifier.weight(1f)
-            )
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(thickness = 0.6.dp, color = DarkCardBorder)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavPillItem(
+                    label = "الأغاني",
+                    icon = Icons.Default.MusicNote,
+                    selected = currentSection == OtiumSection.TRACKS,
+                    onClick = {
+                        if (currentSection == OtiumSection.TRACKS) onTracksReselect()
+                        else onSelectSection(OtiumSection.TRACKS)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                NavPillItem(
+                    label = "المكتبة",
+                    icon = Icons.Default.LibraryMusic,
+                    selected = currentSection == OtiumSection.LIBRARY,
+                    onClick = { onSelectSection(OtiumSection.LIBRARY) },
+                    modifier = Modifier.weight(1f)
+                )
+                NavPillItem(
+                    label = "الاستوديو",
+                    icon = Icons.Default.Tune,
+                    selected = currentSection == OtiumSection.STUDIO,
+                    showBadge = hasUpdateBadge,
+                    onClick = { onSelectSection(OtiumSection.STUDIO) },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStudioLongPress()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -111,14 +113,14 @@ private fun NavPillItem(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        shape = RoundedCornerShape(22.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -132,7 +134,7 @@ private fun NavPillItem(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -141,9 +143,9 @@ private fun NavPillItem(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 12.sp
+                    fontSize = 12.5.sp
                 ),
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                color = if (selected) MaterialTheme.colorScheme.primary else TextSecondary,
                 maxLines = 1
             )
         }

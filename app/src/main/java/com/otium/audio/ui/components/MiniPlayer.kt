@@ -165,14 +165,14 @@ fun MiniPlayer(
     val miniPlayerBg = if (isDark) com.otium.audio.ui.theme.DarkSheetBackground else Color.White
 
     androidx.compose.material3.Surface(
-        color = miniPlayerBg.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DarkCardBorder),
-        shadowElevation = 6.dp,
+        color = miniPlayerBg.copy(alpha = 0.98f),
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(0.75.dp, DarkCardBorder),
+        shadowElevation = 4.dp,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -183,8 +183,8 @@ fun MiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
-                    .padding(start = 10.dp, end = 10.dp),
+                    .height(58.dp)
+                    .padding(start = 10.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
             // Track Info Clickable Zone (Artwork + Title + Artist) - Opens large window instantly with zero latency
@@ -234,28 +234,30 @@ fun MiniPlayer(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Title & Artist - Direct tap to expand large window, no gestures to prevent click stealing
+                // Title & Artist - Direct tap to expand large window
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = currentSong.displayTitle,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             textDirection = TextDirection.ContentOrLtr
                         ),
                         color = TextPrimary,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${currentSong.artist}  ·  ${currentSong.audioFormatBadge}",
+                        text = currentSong.artist,
                         style = MaterialTheme.typography.bodySmall.copy(
                             textDirection = TextDirection.ContentOrLtr,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         ),
                         color = TextSecondary,
                         maxLines = 1,

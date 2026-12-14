@@ -440,7 +440,7 @@ fun SettingsSheet(
                     color = TextPrimary
                 )
                 Text(
-                    text = "إخفاء الملاحظات الصوتية والمؤثرات الأقصر من المدة المختارة",
+                    text = "إخفاء المقاطع الأقصر من المدة المختارة",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -561,7 +561,7 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 SettingsSwitchRow(
-                    title = "إخراج صوت 32-Bit Float",
+                    title = "إخراج صوت عالي الدقة \u206632-Bit Float\u2069",
                     subtitle = "معالجة فائقة الدقة تمنع تشويه التكميم",
                     checked = isHiResFloatEnabled,
                     onCheckedChange = onToggleHiResFloat,
