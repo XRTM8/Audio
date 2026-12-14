@@ -40,6 +40,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -91,26 +93,26 @@ fun NowPlayingMoreSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Text(
-                text = "خيارات المقطع",
+                text = stringResource(R.string.np_track_options),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
             val actions = listOf(
-                Triple(Icons.Default.Lyrics, if (showLyrics) "إخفاء الكلمات" else "عرض الكلمات") {
+                Triple(Icons.Default.Lyrics, stringResource(if (showLyrics) R.string.np_hide_lyrics else R.string.np_show_lyrics)) {
                     onDismiss(); onToggleLyrics()
                 },
-                Triple(Icons.Default.Speed, "سرعة التشغيل (${playbackSpeed}x)") {
+                Triple(Icons.Default.Speed, stringResource(R.string.np_playback_speed_fmt, playbackSpeed.toString())) {
                     onDismiss(); onOpenSpeedDialog()
                 },
-                Triple(Icons.Default.Bedtime, if (sleepTimerState.isActive) "مؤقت النوم (${sleepTimerState.remainingSeconds} ثانية)" else "مؤقت النوم") {
+                Triple(Icons.Default.Bedtime, if (sleepTimerState.isActive) stringResource(R.string.np_sleep_timer_active_fmt, sleepTimerState.remainingSeconds) else stringResource(R.string.sleep_timer_title)) {
                     onDismiss(); onOpenSleepTimer()
                 },
-                Triple(Icons.AutoMirrored.Filled.QueueMusic, "قائمة التشغيل الحالية ($queueSize مقطع)") {
+                Triple(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.np_current_queue_fmt, queueSize)) {
                     onDismiss(); onOpenQueue()
                 },
-                Triple(Icons.Default.Headphones, "مخرج الصوت (سماعات / بلوتوث)") {
+                Triple(Icons.Default.Headphones, stringResource(R.string.np_audio_output)) {
                     onDismiss()
                     try {
                         val intent = Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).apply {
@@ -125,7 +127,7 @@ fun NowPlayingMoreSheet(
                         } catch (_: Exception) {}
                     }
                 },
-                Triple(Icons.Default.EditNote, "تعديل بيانات المقطع الصوتي") {
+                Triple(Icons.Default.EditNote, stringResource(R.string.tag_editor_title)) {
                     onDismiss(); onEditTagClick()
                 }
             )
@@ -176,7 +178,7 @@ fun NowPlayingSpeedDialog(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                "سرعة التشغيل",
+                stringResource(R.string.np_playback_speed_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary
             )
@@ -216,7 +218,7 @@ fun AudioInspectorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "تفاصيل الملف الصوتي",
+                text = stringResource(R.string.np_inspector_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary
             )
@@ -224,31 +226,31 @@ fun AudioInspectorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column {
-                    Text("العنوان", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(stringResource(R.string.np_inspector_field_title), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Text(song.displayTitle, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 }
                 Column {
-                    Text("الفنان والألبوم", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(stringResource(R.string.np_inspector_field_artist_album), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Text("${song.artist}  •  ${song.album}", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 }
                 Column {
-                    Text("المواصفات والترميز", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(stringResource(R.string.np_inspector_field_specs), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Text(audioSpecs ?: song.audioFormatBadge, style = MaterialTheme.typography.bodyMedium, color = AccentGold)
                 }
                 Column {
-                    Text("المدة الزمنية", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(stringResource(R.string.np_inspector_field_duration), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Text(song.formattedDuration, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 }
                 if (song.size > 0L) {
                     Column {
-                        Text("حجم الملف", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(stringResource(R.string.np_inspector_field_size), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         val sizeMb = String.format(java.util.Locale.US, "%.2f MB", song.size / (1024f * 1024f))
                         Text(sizeMb, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                     }
                 }
                 if (song.relativePath.isNotBlank()) {
                     Column {
-                        Text("المسار على الذاكرة", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(stringResource(R.string.np_inspector_field_path), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         Text(song.relativePath, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = TextTertiary)
                     }
                 }
@@ -256,7 +258,7 @@ fun AudioInspectorDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("إغلاق", color = AccentGold, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.close), color = AccentGold, fontWeight = FontWeight.Bold)
             }
         },
         containerColor = DarkSurfaceElevated,

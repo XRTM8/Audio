@@ -37,6 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.ui.theme.AccentGold
 import com.otium.audio.ui.theme.DarkCardBorder
@@ -73,7 +75,7 @@ fun PlaylistPickerBottomSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Text(
-                text = "إضافة إلى قائمة تشغيل",
+                text = stringResource(R.string.add_to_playlist),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
@@ -117,7 +119,7 @@ fun PlaylistPickerBottomSheet(
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Text(
-                    text = "إنشاء قائمة تشغيل جديدة...",
+                    text = stringResource(R.string.create_new_playlist_ellipsis),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp
@@ -136,7 +138,7 @@ fun PlaylistPickerBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "لا توجد قوائم تشغيل حالياً",
+                        text = stringResource(R.string.no_playlists_yet),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )

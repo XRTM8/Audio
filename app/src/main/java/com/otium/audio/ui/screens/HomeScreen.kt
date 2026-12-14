@@ -74,6 +74,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -333,7 +335,7 @@ fun HomeScreen(
                                     putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
                                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(android.content.Intent.createChooser(shareIntent, "مشاركة المقاطع الصوتية"))
+                                context.startActivity(android.content.Intent.createChooser(shareIntent, context.getString(R.string.share_tracks_chooser)))
                             }
                         },
                         onDeleteSelected = {
@@ -349,13 +351,13 @@ fun HomeScreen(
                         uiState.selectedArtist != null ||
                         uiState.selectedAlbum != null
                     val topBarTitle = when {
-                        uiState.isSearching -> "نتائج البحث (${displayedSongs.size})"
-                        !isLibrarySection || hasDrilldown -> "${uiState.songs.size} مقطع صوتي"
-                        uiState.selectedTab == LibraryTab.ARTISTS -> "الفنانين (${uiState.artists.size})"
-                        uiState.selectedTab == LibraryTab.ALBUMS -> "الألبومات (${uiState.albums.size})"
-                        uiState.selectedTab == LibraryTab.PLAYLISTS -> "قوائم التشغيل (${uiState.playlists.size})"
-                        uiState.selectedTab == LibraryTab.FOLDERS -> "المجلدات (${uiState.folders.size})"
-                        else -> "المكتبة"
+                        uiState.isSearching -> stringResource(R.string.search_results_count, displayedSongs.size)
+                        !isLibrarySection || hasDrilldown -> stringResource(R.string.track_count_audio, uiState.songs.size)
+                        uiState.selectedTab == LibraryTab.ARTISTS -> stringResource(R.string.library_artists_count, uiState.artists.size)
+                        uiState.selectedTab == LibraryTab.ALBUMS -> stringResource(R.string.library_albums_count, uiState.albums.size)
+                        uiState.selectedTab == LibraryTab.PLAYLISTS -> stringResource(R.string.library_playlists_count, uiState.playlists.size)
+                        uiState.selectedTab == LibraryTab.FOLDERS -> stringResource(R.string.library_folders_count, uiState.folders.size)
+                        else -> stringResource(R.string.nav_library)
                     }
                     HomeTopBar(
                         titleText = topBarTitle,
@@ -367,8 +369,8 @@ fun HomeScreen(
                     )
 
                     val searchPlaceholder = when {
-                        isLibrarySection && !hasDrilldown -> "ابحث في المكتبة..."
-                        else -> "ابحث في ${uiState.songs.size} مقطعاً..."
+                        isLibrarySection && !hasDrilldown -> stringResource(R.string.search_in_library)
+                        else -> stringResource(R.string.search_in_tracks_count, uiState.songs.size)
                     }
 
                     HomeSearchBar(
@@ -425,7 +427,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${uiState.selectedArtist.songCount} مقطع",
+                                text = stringResource(R.string.track_count_short, uiState.selectedArtist.songCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -441,7 +443,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تشغيل الكل", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
+                            Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -465,7 +467,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${uiState.selectedAlbum.artist}  •  ${uiState.selectedAlbum.songCount} مقطع",
+                                text = stringResource(R.string.album_stats_fmt, uiState.selectedAlbum.artist, uiState.selectedAlbum.songCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -481,7 +483,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تشغيل الكل", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
+                            Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -491,9 +493,9 @@ fun HomeScreen(
                     val totalDurationMs = remember(playlistSongs) { playlistSongs.sumOf { it.durationMs } }
                     val totalMinutes = totalDurationMs / 60_000
                     val durationText = if (totalMinutes >= 60) {
-                        "${totalMinutes / 60} س ${totalMinutes % 60} د"
+                        stringResource(R.string.duration_hours_minutes, totalMinutes / 60, totalMinutes % 60)
                     } else {
-                        "$totalMinutes دقيقة"
+                        stringResource(R.string.duration_minutes_only, totalMinutes)
                     }
 
                     Column(
@@ -522,7 +524,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${playlistSongs.size} مقطع  •  $durationText",
+                                    text = stringResource(R.string.playlist_stats_fmt, playlistSongs.size, durationText),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
@@ -548,7 +550,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("تشغيل الكل", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp)
+                                    Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp)
                                 }
 
                                 Button(
@@ -567,7 +569,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("عشوائي", fontWeight = FontWeight.SemiBold, color = AccentTitaniumWhite, fontSize = 13.sp)
+                                    Text(stringResource(R.string.shuffle), fontWeight = FontWeight.SemiBold, color = AccentTitaniumWhite, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -593,7 +595,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${uiState.selectedFolder.songCount} مقطع",
+                                text = stringResource(R.string.track_count_short, uiState.selectedFolder.songCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -609,7 +611,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تشغيل الكل", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
+                            Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -779,7 +781,7 @@ fun HomeScreen(
             if (showBatchPlaylistPicker) {
                 PlaylistPickerBottomSheet(
                     playlists = uiState.playlists,
-                    songTitle = "${uiState.selectedSongIds.size} مقاطع محددة",
+                    songTitle = stringResource(R.string.selected_tracks_count_title, uiState.selectedSongIds.size),
                     onSelectPlaylist = { playlist ->
                         onAddBatchToPlaylist(playlist.playlistId, uiState.selectedSongIds)
                         showBatchPlaylistPicker = false

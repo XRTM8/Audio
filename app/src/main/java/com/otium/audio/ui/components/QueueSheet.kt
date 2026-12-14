@@ -58,6 +58,8 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.AccentGold
 import com.otium.audio.ui.theme.AccentTitaniumWhite
@@ -133,12 +135,12 @@ fun QueueSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "طابور التشغيل",
+                            text = stringResource(R.string.queue_title),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                         Text(
-                            text = "${queue.size} مقطع في القائمة  ·  اسحب لإعادة الترتيب",
+                            text = stringResource(R.string.queue_subtitle, queue.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )
@@ -150,7 +152,7 @@ fun QueueSheet(
                         IconButton(onClick = { showSavePlaylistDialog = true }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                contentDescription = "حفظ كقائمة تشغيل",
+                                contentDescription = stringResource(R.string.cd_save_as_playlist),
                                 tint = AccentGold
                             )
                         }
@@ -159,7 +161,7 @@ fun QueueSheet(
                         IconButton(onClick = onClearQueue) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "مسح الطابور",
+                                contentDescription = stringResource(R.string.cd_clear_queue),
                                 tint = TextSecondary
                             )
                         }
@@ -190,7 +192,7 @@ fun QueueSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "طابور التشغيل فارغ",
+                        text = stringResource(R.string.queue_empty),
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextSecondary
                     )

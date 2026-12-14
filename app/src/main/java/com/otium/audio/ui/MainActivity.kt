@@ -321,10 +321,8 @@ class MainActivity : ComponentActivity() {
                                     songsToDelete = null
                                 },
                                 onSongsDeleted = { deletedList ->
-                                    val currentPlayingId = uiState.playbackState.currentSong?.id
-                                    if (deletedList.any { it.id == currentPlayingId }) {
-                                        viewModel.skipToNext()
-                                    }
+                                    val deletedIds = deletedList.map { it.id }.toSet()
+                                    viewModel.removeSongsFromQueue(deletedIds)
                                     if (uiState.isSelectionMode) {
                                         viewModel.clearSongSelection()
                                     }
@@ -354,28 +352,23 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        BackHandler(enabled = uiState.searchQuery.isNotBlank() && !uiState.isNowPlayingExpanded) {
-                            viewModel.onSearchQueryChanged("")
-                        }
-
-                        BackHandler(enabled = uiState.selectedPlaylist != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedPlaylist()
-                        }
-
-                        BackHandler(enabled = uiState.selectedAlbum != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedAlbum()
-                        }
-
-                        BackHandler(enabled = uiState.selectedArtist != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedArtist()
-                        }
-
-                        BackHandler(enabled = uiState.selectedFolder != null && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSelectedFolder()
-                        }
-
-                        BackHandler(enabled = uiState.isSelectionMode && !uiState.isNowPlayingExpanded) {
-                            viewModel.clearSongSelection()
+                        val hasActiveSubNavigation = !uiState.isNowPlayingExpanded && (
+                            uiState.isSelectionMode ||
+                                uiState.searchQuery.isNotBlank() ||
+                                uiState.selectedPlaylist != null ||
+                                uiState.selectedAlbum != null ||
+                                uiState.selectedArtist != null ||
+                                uiState.selectedFolder != null
+                            )
+                        BackHandler(enabled = hasActiveSubNavigation) {
+                            when {
+                                uiState.isSelectionMode -> viewModel.clearSongSelection()
+                                uiState.searchQuery.isNotBlank() -> viewModel.onSearchQueryChanged("")
+                                uiState.selectedPlaylist != null -> viewModel.clearSelectedPlaylist()
+                                uiState.selectedAlbum != null -> viewModel.clearSelectedAlbum()
+                                uiState.selectedArtist != null -> viewModel.clearSelectedArtist()
+                                uiState.selectedFolder != null -> viewModel.clearSelectedFolder()
+                            }
                         }
 
                         // Auto-collapse NowPlaying if queue is cleared

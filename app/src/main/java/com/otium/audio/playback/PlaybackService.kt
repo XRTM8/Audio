@@ -149,7 +149,7 @@ class PlaybackService : MediaSessionService() {
                     .setMaxPcmBufferDurationUs(1_500_000)
                     .build()
 
-                val isFloatEnabled = PlaybackPersistence(context).isHiResFloatOutputEnabled()
+                val isFloatEnabled = persistence.isHiResFloatOutputEnabled()
 
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(isFloatEnabled)
@@ -188,7 +188,7 @@ class PlaybackService : MediaSessionService() {
             .apply {
                 repeatMode = Player.REPEAT_MODE_OFF
                 shuffleModeEnabled = false
-                skipSilenceEnabled = PlaybackPersistence(this@PlaybackService).isSkipSilenceEnabled()
+                skipSilenceEnabled = persistence.isSkipSilenceEnabled()
                 addListener(PlayerEventListener())
             }
 
@@ -260,6 +260,7 @@ class PlaybackService : MediaSessionService() {
             action == com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_SKIP_NEXT ||
             action == com.otium.audio.ui.widget.OtiumAppWidgetProvider.ACTION_SKIP_PREVIOUS
         ) {
+            ensureForegroundForWidgetStart()
             if (player.mediaItemCount == 0) {
                 restoreAndHandleWidgetAction(action)
             } else {
@@ -267,6 +268,29 @@ class PlaybackService : MediaSessionService() {
             }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureForegroundForWidgetStart() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                createNotificationChannel()
+                val notification = androidx.core.app.NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle(getString(R.string.app_name))
+                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
+                    .setSilent(true)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            }
+        }
     }
 
     private fun handleWidgetAction(action: String) {
@@ -406,6 +430,17 @@ class PlaybackService : MediaSessionService() {
         }
 
         private var consecutiveErrors = 0
+        private var lastRecordedHistoryId: Long? = null
+
+        private fun recordHistoryIfPlaying(mediaItem: MediaItem? = player.currentMediaItem) {
+            val songId = mediaItem?.mediaId?.toLongOrNull() ?: return
+            if (songId <= 0L || songId == lastRecordedHistoryId) return
+            lastRecordedHistoryId = songId
+            val app = application as? OtiumApplication ?: return
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { app.repository.recordHistory(songId) }
+            }
+        }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             super.onPlaybackStateChanged(playbackState)
@@ -422,6 +457,7 @@ class PlaybackService : MediaSessionService() {
             super.onIsPlayingChanged(isPlaying)
             if (isPlaying) {
                 consecutiveErrors = 0
+                recordHistoryIfPlaying()
                 VisualizerBridge.startWorker(serviceScope)
                 servicePositionJob?.cancel()
                 servicePositionJob = serviceScope.launch(Dispatchers.Main) {
@@ -473,6 +509,9 @@ class PlaybackService : MediaSessionService() {
             super.onMediaItemTransition(mediaItem, reason)
             savePlaybackSession(sync = false)
             updateWidgetState()
+            if (player.isPlaying || player.playWhenReady) {
+                recordHistoryIfPlaying(mediaItem)
+            }
             val cfSec = persistence.getCrossfadeSeconds()
             if (cfSec > 0 && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 crossfadeJob?.cancel()
@@ -578,7 +617,7 @@ class PlaybackService : MediaSessionService() {
                 COMMAND_SET_SKIP_SILENCE -> {
                     val enabled = args.getBoolean(EXTRA_SKIP_SILENCE, false)
                     player.skipSilenceEnabled = enabled
-                    PlaybackPersistence(this@PlaybackService).saveSkipSilence(enabled)
+                    persistence.saveSkipSilence(enabled)
                 }
                 COMMAND_REBUILD_PLAYER -> {
                     rebuildPlayer(autoPlay = player.isPlaying)

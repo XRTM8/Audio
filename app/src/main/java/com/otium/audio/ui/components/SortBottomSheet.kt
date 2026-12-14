@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.model.SortOrder
 import com.otium.audio.ui.theme.AccentTitaniumWhite
 import com.otium.audio.ui.theme.DarkSheetBackground
@@ -102,7 +104,7 @@ fun SortBottomSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "ترتيب المقاطع",
+                        text = stringResource(R.string.sort_tracks_title),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
@@ -110,7 +112,7 @@ fun SortBottomSheet(
                         color = TextPrimary
                     )
                     Text(
-                        text = "اختر المعيار المناسب لفرز مكتبتك الصوتية",
+                        text = stringResource(R.string.sort_tracks_subtitle),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -154,7 +156,7 @@ fun SortBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Text(
-                                text = order.displayName,
+                                text = stringResource(order.labelRes),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     fontSize = 14.sp

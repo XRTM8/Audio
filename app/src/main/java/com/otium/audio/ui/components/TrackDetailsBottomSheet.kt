@@ -39,6 +39,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,7 +144,7 @@ fun TrackDetailsBottomSheet(
                 val epochMs = if (song.dateAdded < 100_000_000_000L) song.dateAdded * 1000L else song.dateAdded
                 SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(epochMs))
             } else {
-                "غير معروف"
+                context.getString(R.string.unknown_value)
             }
 
             details = TrackTechnicalSpecs(
@@ -205,7 +207,7 @@ fun TrackDetailsBottomSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "تفاصيل المقطع التقنية",
+                            text = stringResource(R.string.details_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = AccentTitaniumWhite
                         )
@@ -289,7 +291,7 @@ fun TrackDetailsBottomSheet(
 
             // Audio Specs Grid
             Text(
-                text = "خصائص الصوت الرقمي",
+                text = stringResource(R.string.details_digital_audio_specs),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = AccentGold
             )
@@ -304,31 +306,32 @@ fun TrackDetailsBottomSheet(
                 Column(modifier = Modifier.padding(16.dp)) {
                     val d = details
                     SpecRow(
-                        label = "ترميز الصوت (Codec / Format)",
+                        label = stringResource(R.string.details_codec_label),
                         value = d?.format ?: song.audioFormatBadge,
                         valueColor = AccentTitaniumWhite,
                         isHighlight = true
                     )
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
-                    val bitrateText = if (d != null && d.bitrateKbps > 0) "${d.bitrateKbps} kbps" else "غير متوفر"
+                    val unavailable = stringResource(R.string.unavailable_value)
+                    val bitrateText = if (d != null && d.bitrateKbps > 0) "${d.bitrateKbps} kbps" else unavailable
                     SpecRow(
-                        label = "معدل البت (Bitrate)",
+                        label = stringResource(R.string.details_bitrate_label),
                         value = bitrateText,
                         valueColor = AccentGold
                     )
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
-                    val sampleRateText = if (d != null && d.sampleRateHz > 0) "${d.sampleRateHz / 1000f} kHz" else "غير متوفر"
+                    val sampleRateText = if (d != null && d.sampleRateHz > 0) "${d.sampleRateHz / 1000f} kHz" else unavailable
                     SpecRow(
-                        label = "تردد العينة (Sample Rate)",
+                        label = stringResource(R.string.details_sample_rate_label),
                         value = sampleRateText,
                         valueColor = AccentCyan
                     )
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
                     SpecRow(
-                        label = "مدة المسار (Duration)",
+                        label = stringResource(R.string.details_duration_label),
                         value = song.formattedDuration,
                         valueColor = TextPrimary
                     )
@@ -336,7 +339,7 @@ fun TrackDetailsBottomSheet(
 
                     val sizeText = if (d != null) String.format(Locale.getDefault(), "%.2f MB", d.fileSizeMb) else "..."
                     SpecRow(
-                        label = "حجم الملف (File Size)",
+                        label = stringResource(R.string.details_file_size_label),
                         value = sizeText,
                         valueColor = TextPrimary
                     )
@@ -347,7 +350,7 @@ fun TrackDetailsBottomSheet(
 
             // Storage & File Location
             Text(
-                text = "موقع وتاريخ التخزين",
+                text = stringResource(R.string.details_storage_section),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = AccentGold
             )
@@ -367,7 +370,7 @@ fun TrackDetailsBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "مسار الملف في الجهاز:",
+                            text = stringResource(R.string.details_device_path_label),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -377,7 +380,7 @@ fun TrackDetailsBottomSheet(
                                 .clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("File Path", fullPath))
-                                    Toast.makeText(context, "تم نسخ المسار إلى الحافظة ✓", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.details_path_copied), Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -390,7 +393,7 @@ fun TrackDetailsBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "نسخ",
+                                text = stringResource(R.string.copy),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = AccentGold
                             )
@@ -409,7 +412,7 @@ fun TrackDetailsBottomSheet(
                     HorizontalDivider(color = DarkSheetCardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 10.dp))
 
                     SpecRow(
-                        label = "تاريخ الإضافة إلى المكتبة",
+                        label = stringResource(R.string.details_date_added_label),
                         value = details?.dateAddedFormatted ?: "...",
                         valueColor = TextSecondary
                     )

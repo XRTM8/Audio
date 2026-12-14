@@ -20,11 +20,13 @@ class PlaybackPersistence(private val context: Context) {
     }
 
     fun saveIndex(index: Int, sync: Boolean = false) {
-        prefs.edit().putInt(KEY_INDEX, index).apply()
+        val editor = prefs.edit().putInt(KEY_INDEX, index)
+        if (sync) editor.commit() else editor.apply()
     }
 
     fun savePosition(positionMs: Long, sync: Boolean = false) {
-        prefs.edit().putLong(KEY_POSITION, positionMs).apply()
+        val editor = prefs.edit().putLong(KEY_POSITION, positionMs)
+        if (sync) editor.commit() else editor.apply()
     }
 
     fun saveSkipSilence(enabled: Boolean) {
@@ -49,7 +51,7 @@ class PlaybackPersistence(private val context: Context) {
         prefs.edit().putInt(KEY_MIN_DURATION, seconds).apply()
     }
 
-    fun getMinDurationSeconds(): Int = prefs.getInt(KEY_MIN_DURATION, 0) // 0s (default, filters only <3s)
+    fun getMinDurationSeconds(): Int = prefs.getInt(KEY_MIN_DURATION, 0) // 0s (default, filters only <1s)
 
     fun saveBlacklistedFolders(folders: Set<String>) {
         prefs.edit().putStringSet(KEY_BLACKLISTED_FOLDERS, folders).apply()

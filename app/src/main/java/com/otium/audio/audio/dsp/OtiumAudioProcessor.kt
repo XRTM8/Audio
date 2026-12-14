@@ -8,6 +8,8 @@ import com.otium.audio.playback.EqualizerController
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.tanh
 
 /**
  * The whole playback chain in one processor: pre-amp, ten band equalizer, clarity enhancer,
@@ -25,7 +27,7 @@ class OtiumAudioProcessor(
 
     private val filters = Array(BAND_FREQUENCIES_HZ.size) { Array(CHANNELS_MAX) { Biquad() } }
     private val bassBoostFilter = Array(CHANNELS_MAX) { Biquad() }
-    private var preAmp = Biquad()
+    private val preAmp = Array(CHANNELS_MAX) { Biquad() }
     private var limiter = PeakLimiter()
 
     private val reverb = AudiophileReverb()
@@ -70,7 +72,7 @@ class OtiumAudioProcessor(
         VisualizerBridge.reset()
         filters.forEach { perChannel -> perChannel.forEach { it.reset() } }
         bassBoostFilter.forEach { it.reset() }
-        preAmp.reset()
+        preAmp.forEach { it.reset() }
         limiter.reset()
         reverb.reset()
         chorus.reset()
@@ -105,8 +107,8 @@ class OtiumAudioProcessor(
                     var left = readSample(inputBuffer, f * 2)
                     var right = readSample(inputBuffer, f * 2 + 1)
 
-                    left = preAmp.process(left)
-                    right = preAmp.process(right)
+                    left = preAmp[0].process(left)
+                    right = preAmp[1].process(right)
 
                     if (appliedBassBoost > 0) {
                         left = bassBoostFilter[0].process(left)
@@ -150,8 +152,9 @@ class OtiumAudioProcessor(
                         right = crossfeed.outRight
                     }
 
-                    left = limiter.process(left, 0)
-                    right = limiter.process(right, 1)
+                    val gain = limiter.computeStereoGain(left, right)
+                    left *= gain
+                    right *= gain
 
                     writeSample(output, left)
                     writeSample(output, right)
@@ -161,7 +164,7 @@ class OtiumAudioProcessor(
                     val channel = it % channelCount
                     var sample = readSample(inputBuffer, it)
 
-                    sample = preAmp.process(sample)
+                    sample = preAmp[channel].process(sample)
                     if (appliedBassBoost > 0) {
                         sample = bassBoostFilter[channel].process(sample)
                     }
@@ -178,7 +181,8 @@ class OtiumAudioProcessor(
             }
             output.flip()
             sampleSpectrumIfNeeded(output, encoding == C.ENCODING_PCM_FLOAT, remaining)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            android.util.Log.w("OtiumAudioProcessor", "DSP processing fallback to passthrough", t)
             inputBuffer.position(startPos)
             output.clear()
             output.put(inputBuffer)
@@ -217,7 +221,9 @@ class OtiumAudioProcessor(
         val effPreAmp = state.effectivePreAmpDb
         if (effPreAmp != appliedPreAmpDb) {
             appliedPreAmpDb = effPreAmp
-            preAmp.configureGain(effPreAmp)
+            for (ch in 0 until CHANNELS_MAX) {
+                preAmp[ch].configureGain(effPreAmp)
+            }
         }
 
         if (state.bassBoostStrength != appliedBassBoost) {
@@ -283,26 +289,35 @@ class OtiumAudioProcessor(
         }
 
     private fun writeSample(buffer: ByteBuffer, value: Float) {
-        val clamped = value.coerceIn(-1f, 1f)
+        val soft = softClip(value)
         if (encoding == C.ENCODING_PCM_FLOAT) {
-            buffer.putFloat(clamped)
+            buffer.putFloat(soft)
         } else {
-            buffer.putShort((clamped * 32_767f).toInt().toShort())
+            buffer.putShort((soft * 32_767f).toInt().toShort())
         }
+    }
+
+    private fun softClip(value: Float): Float {
+        val a = abs(value)
+        if (a <= SOFT_CLIP_KNEE) return value
+        val excess = (a - SOFT_CLIP_KNEE) / (1f - SOFT_CLIP_KNEE)
+        val compressed = SOFT_CLIP_KNEE + (1f - SOFT_CLIP_KNEE) * tanh(excess.toDouble()).toFloat()
+        return if (value >= 0f) compressed else -compressed
     }
 
     /**
      * Feed forward peak limiter. Two milliseconds of attack keeps transients from slipping
-     * through, and a hundred milliseconds of release avoids audible pumping. The final tanh
-     * is a safety net for inter sample peaks, not the primary mechanism.
+     * through, and a hundred milliseconds of release avoids audible pumping. Stereo channels
+     * share linked peak detection to preserve stereo balance; [softClip] acts as the final
+     * safety net for inter-sample peaks.
      */
-    private class PeakLimiter {
+    internal class PeakLimiter {
         var enabled = true
 
         private var attackCoefficient = 0f
         private var releaseCoefficient = 0f
         private var sampleRate = 0
-        private var gain = 1f
+        private var stereoGain = 1f
         private val channelGain = FloatArray(CHANNELS_MAX) { 1f }
 
         fun configure(sampleRateHz: Int) {
@@ -310,6 +325,22 @@ class OtiumAudioProcessor(
             sampleRate = sampleRateHz
             attackCoefficient = exp(-1.0 / (0.002 * sampleRate)).toFloat()
             releaseCoefficient = exp(-1.0 / (0.100 * sampleRate)).toFloat()
+        }
+
+        fun computeStereoGain(left: Float, right: Float): Float {
+            if (!enabled) {
+                stereoGain = 1f
+                return 1f
+            }
+            val magnitude = max(abs(left), abs(right))
+            val desired = if (magnitude > THRESHOLD) THRESHOLD / magnitude else 1f
+            val smoothed = if (desired < stereoGain) {
+                attackCoefficient * (stereoGain - desired) + desired
+            } else {
+                releaseCoefficient * (stereoGain - desired) + desired
+            }
+            stereoGain = smoothed
+            return smoothed
         }
 
         fun process(sample: Float, channel: Int): Float {
@@ -332,7 +363,7 @@ class OtiumAudioProcessor(
         }
 
         fun reset() {
-            gain = 1f
+            stereoGain = 1f
             channelGain.fill(1f)
         }
 
@@ -354,5 +385,6 @@ class OtiumAudioProcessor(
             31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f
         )
         private const val CHANNELS_MAX = 2
+        private const val SOFT_CLIP_KNEE = 0.985f
     }
 }

@@ -53,6 +53,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -147,10 +149,10 @@ fun SettingsSheet(
                 }.getOrNull()
 
                 if (jsonString.isNullOrBlank()) {
-                    backupStatusText = "تعذّر قراءة ملف النسخة الاحتياطية"
+                    backupStatusText = context.getString(R.string.settings_backup_read_failed)
                 } else {
                     onImportBackup(jsonString) { success ->
-                        backupStatusText = if (success) "تمت استعادة القوائم والمفضلة بنجاح ✓" else "ملف النسخة الاحتياطية غير صالح"
+                        backupStatusText = context.getString(if (success) R.string.settings_backup_restored else R.string.settings_backup_invalid)
                     }
                 }
             }
@@ -196,7 +198,7 @@ fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "الإعدادات",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp
@@ -214,7 +216,7 @@ fun SettingsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "إغلاق",
+                        contentDescription = stringResource(R.string.close),
                         tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -254,7 +256,7 @@ fun SettingsSheet(
                                 color = TextPrimary
                             )
                             Text(
-                                text = "الإصدار ${BuildConfig.VERSION_NAME}",
+                                text = stringResource(R.string.settings_version_fmt, BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -262,7 +264,7 @@ fun SettingsSheet(
                     }
 
                     SettingsActionPill(
-                        label = if (isCheckingUpdate) "جاري الفحص..." else "فحص التحديث",
+                        label = stringResource(if (isCheckingUpdate) R.string.settings_checking else R.string.settings_check_update),
                         isLoading = isCheckingUpdate,
                         enabled = !isCheckingUpdate,
                         onClick = {
@@ -273,9 +275,9 @@ fun SettingsSheet(
                                 isCheckingUpdate = false
                                 if (result != null) {
                                     latestFoundUpdate = result
-                                    updateResultText = "تحديث جديد متوفر: ${result.versionName}"
+                                    updateResultText = context.getString(R.string.settings_update_available_fmt, result.versionName)
                                 } else {
-                                    updateResultText = "تستخدم أحدث إصدار متوفر ✓"
+                                    updateResultText = context.getString(R.string.settings_up_to_date)
                                 }
                             }
                         }
@@ -305,7 +307,7 @@ fun SettingsSheet(
                             ) {
                                 Column {
                                     Text(
-                                        text = "إصدار جديد متوفر: ${update.versionName}",
+                                        text = stringResource(R.string.settings_update_available_fmt, update.versionName),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = AccentGold
                                     )
@@ -324,7 +326,7 @@ fun SettingsSheet(
                                                 UpdateChecker.openDownload(context, update.releasePageUrl)
                                             } else if (!UpdateInstaller.canInstallPackages(context)) {
                                                 UpdateInstaller.requestInstallPermission(context)
-                                                updateProblem = "اسمح للتطبيق بتثبيت الحزم ثم أعد المحاولة"
+                                                updateProblem = context.getString(R.string.settings_update_allow_install)
                                             } else {
                                                 scope.launch {
                                                     isDownloading = true
@@ -339,9 +341,9 @@ fun SettingsSheet(
                                                     }
                                                     isDownloading = false
                                                     if (apk == null) {
-                                                        updateProblem = "تعذّر التنزيل أو التحقق من التحديث"
+                                                        updateProblem = context.getString(R.string.settings_update_download_failed)
                                                     } else if (!UpdateInstaller.install(context, apk)) {
-                                                        updateProblem = "تعذّر فتح المثبّت"
+                                                        updateProblem = context.getString(R.string.update_installer_failed)
                                                     }
                                                 }
                                             }
@@ -360,7 +362,7 @@ fun SettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            if (isDownloading) "جاري التنزيل… $downloadProgress٪" else "تحديث الآن",
+                                            if (isDownloading) stringResource(R.string.settings_downloading_pct, downloadProgress) else stringResource(R.string.update_now),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
@@ -379,11 +381,11 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             // ── Section: Appearance ──────────────────────────────────────────
-            SettingsSectionLabel("المظهر")
+            SettingsSectionLabel(stringResource(R.string.settings_section_appearance))
             SettingsGroupCard {
                 SettingsSwitchRow(
-                    title = "الوضع الداكن",
-                    subtitle = "مظهر أسود عميق مناسب لشاشات OLED",
+                    title = stringResource(R.string.settings_dark_mode),
+                    subtitle = stringResource(R.string.settings_dark_mode_sub),
                     checked = isDarkMode,
                     onCheckedChange = { onToggleDarkMode() },
                     switchColors = studioSwitchColors
@@ -393,7 +395,7 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             // ── Section: Library Management ──────────────────────────────────
-            SettingsSectionLabel("المكتبة والملفات")
+            SettingsSectionLabel(stringResource(R.string.settings_section_library))
             val infiniteTransition = rememberInfiniteTransition(label = "rescan_rotation")
             val rotationAngle by infiniteTransition.animateFloat(
                 initialValue = 0f,
@@ -412,19 +414,19 @@ fun SettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = "فهرسة الملفات الصوتية",
+                            text = stringResource(R.string.settings_index_audio),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                             color = TextPrimary
                         )
                         Text(
-                            text = "$trackCount مقطع مفهرس حالياً",
+                            text = stringResource(R.string.settings_indexed_count_fmt, trackCount),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                     }
 
                     SettingsActionPill(
-                        label = if (isScanning) "جاري الفحص..." else "فحص الآن",
+                        label = stringResource(if (isScanning) R.string.settings_scanning else R.string.settings_scan_now),
                         icon = Icons.Default.Refresh,
                         iconRotation = if (isScanning) rotationAngle else 0f,
                         enabled = !isScanning,
@@ -435,18 +437,18 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 Text(
-                    text = "تصفية المقاطع القصيرة",
+                    text = stringResource(R.string.settings_filter_short),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                     color = TextPrimary
                 )
                 Text(
-                    text = "إخفاء المقاطع الأقصر من المدة المختارة",
+                    text = stringResource(R.string.settings_filter_short_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 SettingsSegmentedRow(
-                    options = listOf(0 to "الكل", 10 to "10 ث", 30 to "30 ث", 60 to "60 ث"),
+                    options = listOf(0 to stringResource(R.string.settings_duration_all), 10 to stringResource(R.string.settings_seconds_fmt, 10), 30 to stringResource(R.string.settings_seconds_fmt, 30), 60 to stringResource(R.string.settings_seconds_fmt, 60)),
                     selectedValue = minDurationSeconds,
                     onSelect = onSetMinDurationSeconds
                 )
@@ -454,12 +456,12 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 Text(
-                    text = "النسخ الاحتياطي",
+                    text = stringResource(R.string.settings_backup),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                     color = TextPrimary
                 )
                 Text(
-                    text = "حفظ أو استعادة قوائم التشغيل والمفضلة (JSON)",
+                    text = stringResource(R.string.settings_backup_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -469,7 +471,7 @@ fun SettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SettingsActionPill(
-                        label = "تصدير",
+                        label = stringResource(R.string.settings_export),
                         icon = Icons.Default.Share,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -480,16 +482,16 @@ fun SettingsSheet(
                                         putExtra(Intent.EXTRA_SUBJECT, "otium_backup.json")
                                         putExtra(Intent.EXTRA_TEXT, json)
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "حفظ النسخة الاحتياطية"))
-                                    backupStatusText = "تم تصدير النسخة الاحتياطية بنجاح ✓"
+                                    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.settings_save_backup_chooser)))
+                                    backupStatusText = context.getString(R.string.settings_backup_exported)
                                 } else {
-                                    backupStatusText = "تعذّر تصدير النسخة الاحتياطية"
+                                    backupStatusText = context.getString(R.string.settings_backup_export_failed)
                                 }
                             }
                         }
                     )
                     SettingsActionPill(
-                        label = "استعادة",
+                        label = stringResource(R.string.settings_restore),
                         icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                         iconTint = AccentCyan,
                         modifier = Modifier.weight(1f),
@@ -510,7 +512,7 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             // ── Section: Audio Engine & Playback ─────────────────────────────
-            SettingsSectionLabel("محرك الصوت والتشغيل")
+            SettingsSectionLabel(stringResource(R.string.settings_section_audio_engine))
             SettingsGroupCard {
                 Row(
                     modifier = Modifier
@@ -529,12 +531,12 @@ fun SettingsSheet(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "المعادل الصوتي والمؤثرات",
+                                text = stringResource(R.string.settings_eq_title),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                                 color = TextPrimary
                             )
                             Text(
-                                text = "ترددات الصوت، البيس، الصدى، والمسرح الصوتي",
+                                text = stringResource(R.string.settings_eq_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -551,8 +553,8 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 SettingsSwitchRow(
-                    title = "تخطي الصمت التلقائي",
-                    subtitle = "تجاوز الصمت في بدايات ونهايات المقاطع",
+                    title = stringResource(R.string.settings_skip_silence),
+                    subtitle = stringResource(R.string.settings_skip_silence_sub),
                     checked = isSkipSilenceEnabled,
                     onCheckedChange = onToggleSkipSilence,
                     switchColors = studioSwitchColors
@@ -561,8 +563,8 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 SettingsSwitchRow(
-                    title = "إخراج صوت عالي الدقة \u206632-Bit Float\u2069",
-                    subtitle = "معالجة فائقة الدقة تمنع تشويه التكميم",
+                    title = stringResource(R.string.settings_hires_float),
+                    subtitle = stringResource(R.string.settings_hires_float_sub),
                     checked = isHiResFloatEnabled,
                     onCheckedChange = onToggleHiResFloat,
                     switchColors = studioSwitchColors
@@ -571,8 +573,8 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 SettingsSwitchRow(
-                    title = "تسوية مستوى الصوت",
-                    subtitle = "موازنة تلقائية لعلو الصوت بين المقاطع",
+                    title = stringResource(R.string.settings_loudness_norm),
+                    subtitle = stringResource(R.string.settings_loudness_norm_sub),
                     checked = isLoudnessNormalizationEnabled,
                     onCheckedChange = onToggleLoudnessNormalization,
                     switchColors = studioSwitchColors
@@ -581,18 +583,18 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 Text(
-                    text = "تلاشي الانتقال بين المقاطع",
+                    text = stringResource(R.string.settings_crossfade),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                     color = TextPrimary
                 )
                 Text(
-                    text = "دمج سلس عند الانتقال من مقطع إلى آخر",
+                    text = stringResource(R.string.settings_crossfade_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 SettingsSegmentedRow(
-                    options = listOf(0 to "معطل", 2 to "2 ث", 4 to "4 ث", 6 to "6 ث"),
+                    options = listOf(0 to stringResource(R.string.settings_disabled), 2 to stringResource(R.string.settings_seconds_fmt, 2), 4 to stringResource(R.string.settings_seconds_fmt, 4), 6 to stringResource(R.string.settings_seconds_fmt, 6)),
                     selectedValue = crossfadeSeconds,
                     onSelect = onSetCrossfadeSeconds
                 )
@@ -600,8 +602,8 @@ fun SettingsSheet(
                 SettingsCardDivider()
 
                 SettingsSwitchRow(
-                    title = "الاستئناف عند توصيل السماعات",
-                    subtitle = "تشغيل تلقائي عند اقتران البلوتوث أو السلك",
+                    title = stringResource(R.string.settings_resume_headset),
+                    subtitle = stringResource(R.string.settings_resume_headset_sub),
                     checked = isResumeOnHeadsetConnect,
                     onCheckedChange = onToggleResumeOnHeadsetConnect,
                     switchColors = studioSwitchColors
@@ -611,7 +613,7 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             // ── Section: System & About ──────────────────────────────────────
-            SettingsSectionLabel("النظام وحول التطبيق")
+            SettingsSectionLabel(stringResource(R.string.settings_section_system))
             val isBatteryExempt = remember { BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context) }
             SettingsGroupCard {
                 Row(
@@ -628,12 +630,12 @@ fun SettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = if (isBatteryExempt) "محمي من الإيقاف في الخلفية ✓" else "السماح بالتشغيل في الخلفية",
+                            text = stringResource(if (isBatteryExempt) R.string.settings_battery_exempt else R.string.settings_battery_allow),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                             color = if (isBatteryExempt) SuccessGreen else TextPrimary
                         )
                         Text(
-                            text = if (isBatteryExempt) "التطبيق مستثنى من قيود البطارية" else "اضغط لإلغاء قيود البطارية ومنع انقطاع الصوت",
+                            text = stringResource(if (isBatteryExempt) R.string.settings_battery_exempt_sub else R.string.settings_battery_allow_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -663,12 +665,12 @@ fun SettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Otium Audio على GitHub",
+                            text = stringResource(R.string.settings_github_title),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
                             color = TextPrimary
                         )
                         Text(
-                            text = "المستودع الرسمي وسجل التحديثات",
+                            text = stringResource(R.string.settings_github_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )

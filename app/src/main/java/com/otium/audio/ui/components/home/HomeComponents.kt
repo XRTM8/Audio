@@ -51,6 +51,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -194,20 +196,20 @@ fun HomeTopBar(
             if (showTrackActions) {
                 TopBarActionButton(
                     icon = Icons.Default.Check,
-                    contentDescription = "تحديد متعدد",
+                    contentDescription = stringResource(R.string.cd_multi_select),
                     onClick = onStartSelection
                 )
 
                 TopBarActionButton(
                     icon = Icons.AutoMirrored.Filled.Sort,
-                    contentDescription = "فرز",
+                    contentDescription = stringResource(R.string.cd_sort),
                     onClick = onOpenSort
                 )
             }
 
             TopBarActionButton(
                 icon = Icons.Default.Settings,
-                contentDescription = "الإعدادات",
+                contentDescription = stringResource(R.string.cd_settings),
                 onClick = onOpenSettings,
                 showIndicatorDot = availableUpdate != null,
                 indicatorColor = AccentGold
@@ -248,14 +250,14 @@ fun SelectionTopBar(
             Spacer(modifier = Modifier.width(4.dp))
             Column {
                 Text(
-                    text = if (selectedCount == 0) "اختر مقاطع" else "تم تحديد $selectedCount",
+                    text = if (selectedCount == 0) stringResource(R.string.selection_choose_tracks) else stringResource(R.string.selection_count_selected, selectedCount),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary,
                     maxLines = 1
                 )
                 if (totalCount > 0) {
                     Text(
-                        text = "من إجمالي $totalCount",
+                        text = stringResource(R.string.selection_of_total, totalCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
                         maxLines = 1
@@ -433,23 +435,24 @@ fun HomeFilterPills(
         val filterPills = remember(isLibrarySection) {
             if (isLibrarySection) {
                 listOf(
-                    LibraryTab.ARTISTS to "الفنانين",
-                    LibraryTab.ALBUMS to "الألبومات",
-                    LibraryTab.PLAYLISTS to "قوائم التشغيل",
-                    LibraryTab.FOLDERS to "المجلدات"
+                    LibraryTab.ARTISTS to R.string.tab_artists,
+                    LibraryTab.ALBUMS to R.string.tab_albums,
+                    LibraryTab.PLAYLISTS to R.string.tab_playlists,
+                    LibraryTab.FOLDERS to R.string.tab_folders
                 )
             } else {
                 listOf(
-                    LibraryTab.TRACKS to "الكل",
-                    LibraryTab.FAVORITES to "المفضلة",
-                    LibraryTab.RECENTLY_ADDED to "حديثة"
+                    LibraryTab.TRACKS to R.string.tab_all,
+                    LibraryTab.FAVORITES to R.string.tab_favorites,
+                    LibraryTab.RECENTLY_ADDED to R.string.tab_recent
                 )
             }
         }
 
         val isDark = LocalOtiumColors.current.isDark
 
-        filterPills.forEach { (tab, label) ->
+        filterPills.forEach { (tab, labelRes) ->
+            val label = stringResource(labelRes)
             val isSelected = selectedTab == tab
 
             val pillBg by animateColorAsState(

@@ -36,6 +36,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -206,7 +208,7 @@ fun SongOptionsBottomSheet(
             ) {
                 QuickActionButton(
                     icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                    label = "تشغيل كالتالي",
+                    label = stringResource(R.string.option_play_next),
                     modifier = Modifier.weight(1f),
                     onClick = {
                         onPlayNext()
@@ -215,7 +217,7 @@ fun SongOptionsBottomSheet(
                 )
                 QuickActionButton(
                     icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    label = "إضافة للطابور",
+                    label = stringResource(R.string.option_add_to_queue),
                     modifier = Modifier.weight(1f),
                     onClick = {
                         onAddToQueue()
@@ -224,7 +226,7 @@ fun SongOptionsBottomSheet(
                 )
                 QuickActionButton(
                     icon = Icons.Default.Share,
-                    label = "مشاركة المقطع",
+                    label = stringResource(R.string.option_share),
                     modifier = Modifier.weight(1f),
                     onClick = {
                         shareAudio(context, song)
@@ -245,7 +247,7 @@ fun SongOptionsBottomSheet(
             ) {
                 MenuRowItem(
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    label = "إضافة إلى قائمة تشغيل...",
+                    label = stringResource(R.string.option_add_to_playlist),
                     onClick = {
                         onAddToPlaylistClick()
                     }
@@ -259,7 +261,7 @@ fun SongOptionsBottomSheet(
 
                 MenuRowItem(
                     icon = Icons.Default.EditNote,
-                    label = "تعديل بيانات المقطع (الوسوم)",
+                    label = stringResource(R.string.option_edit_tags),
                     onClick = {
                         onEditTagClick()
                         onDismiss()
@@ -275,7 +277,7 @@ fun SongOptionsBottomSheet(
 
                     MenuRowItem(
                         icon = Icons.Default.Check,
-                        label = "تحديد متعدد للأغاني",
+                        label = stringResource(R.string.option_select_multiple),
                         onClick = {
                             onSelectMultipleClick()
                             onDismiss()
@@ -292,7 +294,7 @@ fun SongOptionsBottomSheet(
 
                     MenuRowItem(
                         icon = Icons.Default.Info,
-                        label = "تفاصيل المقطع التقنية",
+                        label = stringResource(R.string.option_track_details),
                         onClick = {
                             onDismiss()
                             onShowDetailsClick()
@@ -309,7 +311,7 @@ fun SongOptionsBottomSheet(
 
                     MenuRowItem(
                         icon = Icons.Default.Delete,
-                        label = if (playlistName.isNullOrBlank()) "إزالة من قائمة التشغيل هذه" else "إزالة من $playlistName",
+                        label = if (playlistName.isNullOrBlank()) stringResource(R.string.option_remove_from_this_playlist) else stringResource(R.string.option_remove_from_named_playlist, playlistName),
                         iconTint = ErrorRed,
                         textColor = ErrorRed,
                         onClick = {
@@ -353,7 +355,7 @@ fun SongOptionsBottomSheet(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column {
                     Text(
-                        text = "حذف من الجهاز",
+                        text = stringResource(R.string.option_delete_from_device),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -361,7 +363,7 @@ fun SongOptionsBottomSheet(
                         color = ErrorRed
                     )
                     Text(
-                        text = "حذف الملف الصوتي نهائياً من وحدة التخزين",
+                        text = stringResource(R.string.option_delete_from_device_desc),
                         style = MaterialTheme.typography.labelSmall,
                         color = ErrorRed.copy(alpha = 0.7f)
                     )
@@ -469,7 +471,7 @@ private fun shareAudio(context: Context, song: Song) {
             putExtra(Intent.EXTRA_TEXT, "${song.displayTitle} - ${song.artist}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي").apply {
+        val chooser = Intent.createChooser(shareIntent, context.getString(R.string.share_audio_chooser)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(chooser)

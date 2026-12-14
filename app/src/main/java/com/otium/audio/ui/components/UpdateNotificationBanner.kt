@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.data.update.UpdateInfo
 import com.otium.audio.data.update.UpdateInstaller
@@ -117,7 +119,7 @@ fun UpdateNotificationBanner(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "تحديث جديد متوفر",
+                        text = stringResource(R.string.update_available),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -154,12 +156,12 @@ fun UpdateNotificationBanner(
                     )
                 } else if (isDownloading) {
                     Text(
-                        text = if (downloadProgress > 0) "جاري التنزيل $downloadProgress%..." else "جاري بدء التنزيل...",
+                        text = if (downloadProgress > 0) stringResource(R.string.update_downloading_percent, downloadProgress) else stringResource(R.string.update_downloading_start),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = TextSecondary
                     )
                 } else {
-                    val notesPreview = update.releaseNotes.lines().firstOrNull { it.isNotBlank() } ?: "تحسينات في الأداء وميزات جديدة"
+                    val notesPreview = update.releaseNotes.lines().firstOrNull { it.isNotBlank() } ?: stringResource(R.string.update_default_notes)
                     Text(
                         text = notesPreview,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
@@ -187,7 +189,7 @@ fun UpdateNotificationBanner(
                             UpdateChecker.openDownload(context, update.releasePageUrl)
                         } else if (!UpdateInstaller.canInstallPackages(context)) {
                             UpdateInstaller.requestInstallPermission(context)
-                            errorMessage = "اسمح بتثبيت الحزم أولاً"
+                            errorMessage = context.getString(R.string.update_allow_install_first)
                         } else {
                             scope.launch {
                                 isDownloading = true
@@ -202,9 +204,9 @@ fun UpdateNotificationBanner(
                                 }
                                 isDownloading = false
                                 if (apk == null) {
-                                    errorMessage = "تعذّر التحقق من توقيع التحديث أو سلامته"
+                                    errorMessage = context.getString(R.string.update_verify_failed)
                                 } else if (!UpdateInstaller.install(context, apk)) {
-                                    errorMessage = "تعذّر فتح مثبّت الحزم"
+                                    errorMessage = context.getString(R.string.update_installer_failed)
                                 }
                             }
                         }
@@ -233,7 +235,7 @@ fun UpdateNotificationBanner(
                         )
                     } else {
                         Text(
-                            text = "تحديث الآن",
+                            text = stringResource(R.string.update_now),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -269,7 +271,7 @@ fun UpdateNotificationBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "إغلاق التنبيه",
+                        contentDescription = stringResource(R.string.cd_dismiss_alert),
                         tint = TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )

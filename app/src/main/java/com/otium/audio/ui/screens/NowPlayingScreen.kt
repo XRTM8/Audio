@@ -93,6 +93,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -712,7 +714,8 @@ fun NowPlayingScreen(
                                 fun norm(s: String) = s.replace(Regex("[\\p{C}\\p{Z}|\\-_]+"), "").lowercase()
                                 val isSame = norm(cleanArtist).isNotBlank() && norm(cleanArtist) == norm(cleanAlbum)
 
-                                append(if (cleanArtist.isNotBlank()) cleanArtist else "فنان غير معروف")
+                                val unknownArtistLabel = stringResource(R.string.unknown_artist)
+                                append(if (cleanArtist.isNotBlank()) cleanArtist else unknownArtistLabel)
                                 if (cleanAlbum.isNotBlank() &&
                                     !cleanAlbum.equals("<unknown>", ignoreCase = true) &&
                                     !cleanAlbum.equals("unknown", ignoreCase = true) &&
@@ -849,7 +852,7 @@ fun NowPlayingScreen(
                     IconButton(onClick = { showQueue = true }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = "قائمة الانتظار",
+                            contentDescription = stringResource(R.string.cd_queue),
                             tint = TextSecondary,
                             modifier = Modifier.size(21.dp)
                         )
@@ -857,7 +860,7 @@ fun NowPlayingScreen(
                     IconButton(onClick = { showLyrics = !showLyrics }) {
                         Icon(
                             imageVector = Icons.Default.Lyrics,
-                            contentDescription = "الكلمات",
+                            contentDescription = stringResource(R.string.cd_lyrics),
                             tint = if (showLyrics) AccentGold else TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -865,7 +868,7 @@ fun NowPlayingScreen(
                     IconButton(onClick = { showEqualizer = true }) {
                         Icon(
                             imageVector = Icons.Default.Equalizer,
-                            contentDescription = "المعادل",
+                            contentDescription = stringResource(R.string.cd_equalizer),
                             tint = if (equalizerState.isEnabled) AccentGold else TextSecondary,
                             modifier = Modifier.size(21.dp)
                         )
@@ -873,7 +876,7 @@ fun NowPlayingScreen(
                     IconButton(onClick = { showSleepTimer = true }) {
                         Icon(
                             imageVector = Icons.Default.Bedtime,
-                            contentDescription = "مؤقت النوم",
+                            contentDescription = stringResource(R.string.cd_sleep_timer),
                             tint = if (sleepTimerState.isActive) AccentGold else TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )

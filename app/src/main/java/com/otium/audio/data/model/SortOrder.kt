@@ -1,13 +1,16 @@
 package com.otium.audio.data.model
 
-enum class SortOrder(val displayName: String) {
-    DATE_ADDED_DESC("تاريخ الإضافة (الأحدث أولاً)"),
-    DATE_ADDED_ASC("تاريخ الإضافة (الأقدم أولاً)"),
-    TITLE_ASC("عنوان المقطع (أ - ي)"),
-    TITLE_DESC("عنوان المقطع (ي - أ)"),
-    ARTIST_ASC("اسم الفنان (أ - ي)"),
-    DURATION_DESC("المدة (الأطول أولاً)"),
-    DURATION_ASC("المدة (الأقصر أولاً)");
+import androidx.annotation.StringRes
+import com.otium.audio.R
+
+enum class SortOrder(@StringRes val labelRes: Int) {
+    DATE_ADDED_DESC(R.string.sort_date_added_desc),
+    DATE_ADDED_ASC(R.string.sort_date_added_asc),
+    TITLE_ASC(R.string.sort_title_asc),
+    TITLE_DESC(R.string.sort_title_desc),
+    ARTIST_ASC(R.string.sort_artist_asc),
+    DURATION_DESC(R.string.sort_duration_desc),
+    DURATION_ASC(R.string.sort_duration_asc);
 
     fun sort(songs: List<Song>): List<Song> = when (this) {
         DATE_ADDED_DESC -> songs.sortedByDescending { it.dateAdded }

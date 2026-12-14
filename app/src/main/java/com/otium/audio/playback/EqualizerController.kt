@@ -93,7 +93,7 @@ data class EqualizerState(
 
 /**
  * Owns DSP state and per-output-device profiles.
- * All audio shaping runs inside OtiumAudioProcessor (Rust SIMD DSP), eliminating
+ * All audio shaping runs inside OtiumAudioProcessor (Pure Kotlin DSP), eliminating
  * double-processing against Android system AudioEffects.
  */
 @androidx.annotation.OptIn(UnstableApi::class)

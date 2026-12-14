@@ -39,6 +39,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -133,7 +135,7 @@ fun EqualizerSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "الاستوديو الصوتي",
+                        text = stringResource(R.string.eq_studio_title),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
@@ -152,7 +154,7 @@ fun EqualizerSheet(
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (state.isEnabled) "مفعّل" else "متوقف",
+                            text = stringResource(if (state.isEnabled) R.string.eq_state_enabled else R.string.eq_state_bypassed),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (state.isEnabled) SuccessGreen else TextSecondary
@@ -168,7 +170,7 @@ fun EqualizerSheet(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "إغلاق", tint = TextSecondary)
+                        Icon(imageVector = Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = TextSecondary)
                     }
                 }
             }
@@ -185,7 +187,7 @@ fun EqualizerSheet(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf("المعادل (EQ)" to 0, "المؤثرات (FX)" to 1).forEach { (tabLabel, tabIdx) ->
+                listOf(stringResource(R.string.eq_tab_eq) to 0, stringResource(R.string.eq_tab_fx) to 1).forEach { (tabLabel, tabIdx) ->
                     val isTabSelected = selectedStudioTab == tabIdx
                     Box(
                         modifier = Modifier
@@ -238,7 +240,7 @@ fun EqualizerSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "تصفير",
+                        contentDescription = stringResource(R.string.cd_reset),
                         tint = AccentTitaniumWhite,
                         modifier = Modifier.size(16.dp)
                     )
@@ -246,13 +248,13 @@ fun EqualizerSheet(
 
                 // Studio Acoustic Presets
                 val presetLabels = mapOf(
-                    "Flat" to "مستوي",
-                    "Warm" to "دافئ",
-                    "Bass" to "جهير",
-                    "Vocal" to "صوت نقي",
-                    "Bright" to "بلوري",
-                    "Loudness" to "إشباع",
-                    "Custom" to "مخصص"
+                    "Flat" to stringResource(R.string.eq_preset_flat),
+                    "Warm" to stringResource(R.string.eq_preset_warm),
+                    "Bass" to stringResource(R.string.eq_preset_bass),
+                    "Vocal" to stringResource(R.string.eq_preset_vocal),
+                    "Bright" to stringResource(R.string.eq_preset_bright),
+                    "Loudness" to stringResource(R.string.eq_preset_loudness),
+                    "Custom" to stringResource(R.string.eq_preset_custom)
                 )
 
                 state.presets.forEach { preset ->
@@ -310,7 +312,7 @@ fun EqualizerSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "منحنى الاستجابة والطيف",
+                            text = stringResource(R.string.eq_response_spectrum),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.3.sp
@@ -361,14 +363,14 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "نطاقات التردد",
+                        text = stringResource(R.string.eq_frequency_bands),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = AccentTitaniumWhite,
                         maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "انقر مرتين للتصفير",
+                        text = stringResource(R.string.eq_double_tap_reset),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = TextTertiary,
                         maxLines = 1
@@ -433,7 +435,7 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "الكسب التمهيدي",
+                        text = stringResource(R.string.eq_preamp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold
                         ),
@@ -474,7 +476,7 @@ fun EqualizerSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = "حماية تلقائية من التشويه",
+                            text = stringResource(R.string.eq_auto_headroom),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
@@ -482,11 +484,11 @@ fun EqualizerSheet(
                             text = if (state.isAutoPreAmpEnabled && state.effectivePreAmpDb != state.preAmpDb) {
                                 String.format(
                                     Locale.US,
-                                    "حماية نشطة: الكسب الفعلي \u2066%+.1f dB\u2069",
+                                    stringResource(R.string.eq_auto_headroom_active_fmt).format(state.effectivePreAmpDb),
                                     state.effectivePreAmpDb
                                 )
                             } else {
-                                "يخفض الكسب تلقائياً لمنع التقطيع عند رفع الترددات"
+                                stringResource(R.string.eq_auto_headroom_desc)
                             },
                             fontSize = 10.5.sp,
                             color = if (state.isAutoPreAmpEnabled && state.effectivePreAmpDb != state.preAmpDb) AccentCyan else TextTertiary
@@ -523,7 +525,7 @@ fun EqualizerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "تضخيم البيس",
+                            text = stringResource(R.string.eq_bass_boost),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = AccentTitaniumWhite
                         )
@@ -537,7 +539,7 @@ fun EqualizerSheet(
                         )
                     }
                     Text(
-                        text = "فلتر 75Hz",
+                        text = stringResource(R.string.eq_bass_filter),
                         fontSize = 9.5.sp,
                         color = TextTertiary
                     )
@@ -567,7 +569,7 @@ fun EqualizerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "المسرح الثلاثي",
+                            text = stringResource(R.string.eq_virtualizer),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = AccentCyan
                         )
@@ -581,7 +583,7 @@ fun EqualizerSheet(
                         )
                     }
                     Text(
-                        text = "توسيع ستيريو",
+                        text = stringResource(R.string.eq_virtualizer_sub),
                         fontSize = 9.5.sp,
                         color = TextTertiary
                     )
@@ -609,7 +611,7 @@ fun EqualizerSheet(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = "المؤثرات الفراغية",
+                    text = stringResource(R.string.eq_spatial_fx),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold
                     ),
@@ -625,7 +627,7 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "الصدى الفراغي",
+                        text = stringResource(R.string.eq_reverb),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
@@ -642,10 +644,10 @@ fun EqualizerSheet(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 val reverbLabels = mapOf(
-                    "Studio" to "استوديو",
-                    "Room" to "غرفة",
-                    "Hall" to "قاعة",
-                    "Plate" to "لوحي"
+                    "Studio" to stringResource(R.string.eq_reverb_studio),
+                    "Room" to stringResource(R.string.eq_reverb_room),
+                    "Hall" to stringResource(R.string.eq_reverb_hall),
+                    "Plate" to stringResource(R.string.eq_reverb_plate)
                 )
                 Row(
                     modifier = Modifier
@@ -690,7 +692,7 @@ fun EqualizerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "تأثير الكورال",
+                        text = stringResource(R.string.eq_chorus),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
@@ -725,12 +727,12 @@ fun EqualizerSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "نقاء الصوت",
+                            text = stringResource(R.string.eq_clarity),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                         Text(
-                            text = "تنعيم الترددات الحادة (6.2kHz)",
+                            text = stringResource(R.string.eq_clarity_sub),
                             fontSize = 10.sp,
                             color = TextTertiary
                         )
@@ -766,12 +768,12 @@ fun EqualizerSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "مزج السماعات الطبيعي",
+                            text = stringResource(R.string.eq_crossfeed),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                         Text(
-                            text = "يقلل إجهاد الأذن عند الاستماع عبر سماعات الرأس",
+                            text = stringResource(R.string.eq_crossfeed_sub),
                             fontSize = 10.sp,
                             color = TextTertiary
                         )

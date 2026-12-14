@@ -35,6 +35,11 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
         private const val KEY_ART_URI = "art_uri"
         private const val KEY_PLAYING = "is_playing"
 
+        private val sharedScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
+        private var pendingUpdateJob: kotlinx.coroutines.Job? = null
+
         fun updateWidget(context: Context, song: Song?, isPlaying: Boolean) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (song != null) {
@@ -52,9 +57,8 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
             val artist = song?.artist ?: prefs.getString(KEY_ARTIST, null)
             val artUriStr = song?.albumArtUri?.toString() ?: prefs.getString(KEY_ART_URI, null)
 
-            kotlinx.coroutines.CoroutineScope(
-                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-            ).launch {
+            pendingUpdateJob?.cancel()
+            pendingUpdateJob = sharedScope.launch {
                 val artBitmap = loadSmallArtwork(context.applicationContext, artUriStr)
                 renderWidget(context.applicationContext, title, artist, artBitmap, isPlaying)
             }

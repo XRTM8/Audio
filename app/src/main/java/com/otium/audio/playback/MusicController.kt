@@ -673,6 +673,34 @@ class MusicController(
         persistQueue()
     }
 
+    fun removeSongsFromQueue(songIds: Set<Long>) {
+        if (songIds.isEmpty()) return
+        val controller = mediaController ?: return
+        val indicesToRemove = currentPlaylistSongs.indices.filter { currentPlaylistSongs[it].id in songIds }
+        if (indicesToRemove.isEmpty()) return
+
+        val updated = currentPlaylistSongs.toMutableList()
+        for (idx in indicesToRemove.asReversed()) {
+            updated.removeAt(idx)
+            if (idx < controller.mediaItemCount) {
+                controller.removeMediaItem(idx)
+            }
+        }
+        currentPlaylistSongs = updated
+
+        val currentMediaId = controller.currentMediaItem?.mediaId
+        val nextCurrent = resolveCurrentSong(currentMediaId)
+        _playbackState.update {
+            it.copy(
+                queue = updated,
+                currentSong = nextCurrent,
+                isPlaying = if (updated.isEmpty()) false else it.isPlaying,
+                durationMs = nextCurrent?.durationMs ?: 0L
+            )
+        }
+        persistQueue()
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val controller = mediaController ?: return
         if (fromIndex !in currentPlaylistSongs.indices || toIndex !in currentPlaylistSongs.indices) return

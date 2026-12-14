@@ -236,7 +236,7 @@ fun LyricsSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "معايرة التزامن:",
+                        text = stringResource(R.string.lyrics_sync_calibration),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextTertiary
                     )
@@ -248,14 +248,15 @@ fun LyricsSheet(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "-0.5ث",
+                            text = stringResource(R.string.lyrics_offset_minus),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
                     }
+                    val offsetFmt = stringResource(R.string.lyrics_offset_format)
                     Text(
-                        text = if (manualOffsetMs == 0L) "0.0ث" else String.format(Locale.getDefault(), "%+.1fث", manualOffsetMs / 1000f),
+                        text = if (manualOffsetMs == 0L) stringResource(R.string.lyrics_offset_zero) else String.format(Locale.getDefault(), offsetFmt, manualOffsetMs / 1000f),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = if (manualOffsetMs != 0L) AccentTitaniumWhite else TextSecondary,
                         modifier = Modifier.clickable { manualOffsetMs = 0L }
@@ -268,7 +269,7 @@ fun LyricsSheet(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "+0.5ث",
+                            text = stringResource(R.string.lyrics_offset_plus),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary

@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +70,7 @@ fun FloatingNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavPillItem(
-                    label = "الأغاني",
+                    label = stringResource(R.string.nav_tracks),
                     icon = Icons.Default.MusicNote,
                     selected = currentSection == OtiumSection.TRACKS,
                     onClick = {
@@ -78,14 +80,14 @@ fun FloatingNavBar(
                     modifier = Modifier.weight(1f)
                 )
                 NavPillItem(
-                    label = "المكتبة",
+                    label = stringResource(R.string.nav_library),
                     icon = Icons.Default.LibraryMusic,
                     selected = currentSection == OtiumSection.LIBRARY,
                     onClick = { onSelectSection(OtiumSection.LIBRARY) },
                     modifier = Modifier.weight(1f)
                 )
                 NavPillItem(
-                    label = "الاستوديو",
+                    label = stringResource(R.string.nav_studio),
                     icon = Icons.Default.Tune,
                     selected = currentSection == OtiumSection.STUDIO,
                     showBadge = hasUpdateBadge,

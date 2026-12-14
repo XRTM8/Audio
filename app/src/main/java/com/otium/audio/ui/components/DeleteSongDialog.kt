@@ -12,6 +12,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.DarkSurfaceContainer
 import com.otium.audio.ui.theme.ErrorRed
@@ -50,11 +52,11 @@ fun DeleteSongsDialog(
     }
 
     val isSingle = songs.size == 1
-    val titleText = if (isSingle) "حذف المقطع الصوتي" else "حذف المقاطع المحددة"
+    val titleText = stringResource(if (isSingle) R.string.delete_single_title else R.string.delete_multi_title)
     val messageText = if (isSingle) {
-        "«${songs.first().title}» ستُحذف من الجهاز نهائياً. لا يمكن التراجع."
+        stringResource(R.string.delete_single_message, songs.first().title)
     } else {
-        "سيتم حذف ${songs.size} مقاطع صوتية من الجهاز نهائياً. لا يمكن التراجع."
+        stringResource(R.string.delete_multi_message, songs.size)
     }
 
     AlertDialog(
@@ -88,11 +90,11 @@ fun DeleteSongsDialog(
                     }
                 }
             }) {
-                Text("حذف", color = ErrorRed)
+                Text(stringResource(R.string.delete), color = ErrorRed)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = TextSecondary) }
         }
     )
 }

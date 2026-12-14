@@ -16,17 +16,11 @@ import kotlin.math.cos
 import kotlin.math.sqrt
 
 /**
- * High-performance, zero-overhead pure-Kotlin visualizer bridge.
- * Dispatches real-time 16-band Goertzel spectrum magnitudes and peak/RMS levels
+ * Lock-free, zero-allocation pure-Kotlin visualizer bridge.
+ * Dispatches real-time 16-band Hann-windowed Goertzel spectrum magnitudes
  * to UI visualizer widgets without blocking the real-time audio thread.
  */
 object VisualizerBridge {
-    data class PeakRmsLevels(
-        val peakLeft: Float,
-        val peakRight: Float,
-        val rmsLeft: Float,
-        val rmsRight: Float
-    )
 
     private val BAND_CENTERS_HZ = floatArrayOf(
         32f, 48f, 70f, 100f, 150f, 220f, 330f, 500f,
@@ -40,32 +34,30 @@ object VisualizerBridge {
     private val _averageEnergy = MutableStateFlow(0f)
     val averageEnergy: StateFlow<Float> = _averageEnergy.asStateFlow()
 
-    private val defaultLevels = PeakRmsLevels(0f, 0f, 0f, 0f)
-    private val _peakLevels = MutableStateFlow(defaultLevels)
-    val peakLevels: StateFlow<PeakRmsLevels> = _peakLevels.asStateFlow()
-
-    var peakLeft: Float = 0f; private set
-    var peakRight: Float = 0f; private set
-    var rmsLeft: Float = 0f; private set
-    var rmsRight: Float = 0f; private set
-
     /** Controls whether audio samples and spectrum analysis run; false when screen is off or app backgrounded */
     @Volatile var isUiVisible: Boolean = false
 
-    // Double-buffered direct ByteBuffer snapshot for lock-free downmixed spectrum analysis
-    private const val SNAPSHOT_SAMPLES = 1024
-    private val snapshotBufferA = FloatArray(SNAPSHOT_SAMPLES)
-    private val snapshotBufferB = FloatArray(SNAPSHOT_SAMPLES)
-    private val pendingRef = AtomicReference(snapshotBufferA)
-    private val activeRef = AtomicReference(snapshotBufferB)
-    @Volatile private var pendingCount = 0
-    @Volatile private var hasPendingSamples = false
-    @Volatile private var activeSampleRate = 44_100
+    private const val SNAPSHOT_SAMPLES = 2048
+
+    private class SnapshotSlot {
+        val samples = FloatArray(SNAPSHOT_SAMPLES)
+        var count: Int = 0
+        var sampleRateHz: Int = 44_100
+    }
+
+    // Triple-buffer: audio thread owns writeSlot, worker owns readSlot, readySlot is exchanged atomically.
+    private var writeSlot = SnapshotSlot()
+    private var readSlot = SnapshotSlot()
+    private val readySlot = AtomicReference(SnapshotSlot())
 
     private var workerJob: Job? = null
 
+    private val hannWindow = FloatArray(SNAPSHOT_SAMPLES) { i ->
+        (0.5 * (1.0 - cos(2.0 * PI * i / (SNAPSHOT_SAMPLES - 1)))).toFloat()
+    }
+
     /**
-     * Called strictly from real-time audio thread.
+     * Called strictly from the real-time audio thread.
      * Downmixes interleaved channels cleanly to mono without heap allocations.
      */
     fun postSamples(
@@ -82,7 +74,8 @@ object VisualizerBridge {
         val count = totalFrames.coerceAtMost(SNAPSHOT_SAMPLES)
         if (count < 32) return
 
-        val target = pendingRef.get()
+        val slot = writeSlot
+        val target = slot.samples
         val origPos = buffer.position()
         if (ch == 2) {
             if (isFloat) {
@@ -119,31 +112,30 @@ object VisualizerBridge {
             }
         }
 
-        pendingCount = count
-        activeSampleRate = sampleRateHz
-
-        val oldActive = activeRef.getAndSet(target)
-        pendingRef.set(oldActive)
-        hasPendingSamples = true
+        slot.count = count
+        slot.sampleRateHz = sampleRateHz
+        writeSlot = readySlot.getAndSet(slot)
     }
 
     fun startWorker(scope: CoroutineScope) {
         if (workerJob?.isActive == true) return
         workerJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
-                if (!isUiVisible || !hasPendingSamples) {
+                if (!isUiVisible) {
                     delay(120L)
                     continue
                 }
-                delay(16L)
-                if (hasPendingSamples && isUiVisible) {
-                    hasPendingSamples = false
-                    val samples = activeRef.get()
-                    val count = pendingCount.coerceIn(0, samples.size)
-                    val slice = samples.copyOf(count)
-                    val bands = computeSpectrumGoertzel(slice, activeSampleRate)
-                    updateBands(bands)
+                val slot = readySlot.getAndSet(readSlot)
+                if (slot.count < 32) {
+                    readSlot = slot
+                    delay(16L)
+                    continue
                 }
+                val bands = computeSpectrumGoertzel(slot.samples, slot.count, slot.sampleRateHz)
+                slot.count = 0
+                readSlot = slot
+                updateBands(bands)
+                delay(16L)
             }
         }
     }
@@ -154,12 +146,17 @@ object VisualizerBridge {
         reset()
     }
 
-    private fun computeSpectrumGoertzel(samples: FloatArray, sampleRateHz: Int): FloatArray {
-        val n = samples.size
+    internal fun computeSpectrumGoertzel(
+        samples: FloatArray,
+        sampleCount: Int = samples.size,
+        sampleRateHz: Int = 44_100
+    ): FloatArray {
+        val n = sampleCount.coerceAtMost(samples.size)
         if (n < 32) return FloatArray(16)
         val sr = sampleRateHz.coerceAtLeast(8_000).toFloat()
         val bands = FloatArray(16)
-        val norm = 2f / n
+        // Compensate for Hann window coherent gain (~0.5)
+        val norm = 4f / n
 
         for (b in 0 until 16) {
             val freq = BAND_CENTERS_HZ[b]
@@ -168,10 +165,21 @@ object VisualizerBridge {
             val coeff = (2.0 * cos(omega)).toFloat()
             var q1 = 0f
             var q2 = 0f
-            for (i in 0 until n) {
-                val q0 = coeff * q1 - q2 + samples[i]
-                q2 = q1
-                q1 = q0
+            if (n == SNAPSHOT_SAMPLES) {
+                for (i in 0 until n) {
+                    val windowed = samples[i] * hannWindow[i]
+                    val q0 = coeff * q1 - q2 + windowed
+                    q2 = q1
+                    q1 = q0
+                }
+            } else {
+                val step = (2.0 * PI) / (n - 1)
+                for (i in 0 until n) {
+                    val w = (0.5 * (1.0 - cos(step * i))).toFloat()
+                    val q0 = coeff * q1 - q2 + samples[i] * w
+                    q2 = q1
+                    q1 = q0
+                }
             }
             val magSq = (q1 * q1 + q2 * q2 - q1 * q2 * coeff).coerceAtLeast(0f)
             val mag = sqrt(magSq) * norm
@@ -189,31 +197,8 @@ object VisualizerBridge {
         _averageEnergy.value = (sum / bands.size.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
-    fun updatePeakLevels(levels: PeakRmsLevels) {
-        peakLeft = levels.peakLeft
-        peakRight = levels.peakRight
-        rmsLeft = levels.rmsLeft
-        rmsRight = levels.rmsRight
-        _peakLevels.value = levels
-    }
-
-    fun updatePeakLevelsDirect(levels: FloatArray) {
-        if (levels.size >= 4) {
-            peakLeft = levels[0]
-            peakRight = levels[1]
-            rmsLeft = levels[2]
-            rmsRight = levels[3]
-            _peakLevels.value = PeakRmsLevels(levels[0], levels[1], levels[2], levels[3])
-        }
-    }
-
     fun reset() {
         _spectrumBands.value = emptyBands
         _averageEnergy.value = 0f
-        peakLeft = 0f
-        peakRight = 0f
-        rmsLeft = 0f
-        rmsRight = 0f
-        _peakLevels.value = defaultLevels
     }
 }

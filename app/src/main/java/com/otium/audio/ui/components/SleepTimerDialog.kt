@@ -26,6 +26,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +74,7 @@ fun SleepTimerDialog(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "مؤقت النوم",
+                    text = stringResource(R.string.sleep_timer_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
@@ -91,7 +93,7 @@ fun SleepTimerDialog(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (state.isEndOfTrack) "إيقاف التشغيل عند نهاية المقطع الحالي" else "سيتوقف التشغيل بعد",
+                                text = stringResource(if (state.isEndOfTrack) R.string.sleep_timer_end_of_track_status else R.string.sleep_timer_stops_in),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
@@ -115,7 +117,7 @@ fun SleepTimerDialog(
                                             shape = RoundedCornerShape(8.dp),
                                             border = BorderStroke(0.75.dp, DarkCardBorder)
                                         ) {
-                                            Text("+5 دقائق", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AccentGold)
+                                            Text(stringResource(R.string.sleep_timer_add_5m), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AccentGold)
                                         }
                                         Button(
                                             onClick = { onAddMinutes(15) },
@@ -123,7 +125,7 @@ fun SleepTimerDialog(
                                             shape = RoundedCornerShape(8.dp),
                                             border = BorderStroke(0.75.dp, DarkCardBorder)
                                         ) {
-                                            Text("+15 دقيقة", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AccentGold)
+                                            Text(stringResource(R.string.sleep_timer_add_15m), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AccentGold)
                                         }
                                     }
                                 }
@@ -134,7 +136,7 @@ fun SleepTimerDialog(
                 }
 
                 Text(
-                    text = "تحديد المدة",
+                    text = stringResource(R.string.sleep_timer_set_duration),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = TextSecondary
                 )
@@ -148,7 +150,7 @@ fun SleepTimerDialog(
                         FilterChip(
                             selected = false,
                             onClick = { onStartTimer(mins) },
-                            label = { Text("${mins} د") },
+                            label = { Text(stringResource(R.string.sleep_timer_minutes_chip, mins)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = DarkSurfaceVariant,
                                 labelColor = TextPrimary
@@ -171,7 +173,7 @@ fun SleepTimerDialog(
                         FilterChip(
                             selected = false,
                             onClick = { onStartTimer(mins) },
-                            label = { Text("${mins} د") },
+                            label = { Text(stringResource(R.string.sleep_timer_minutes_chip, mins)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = DarkSurfaceVariant,
                                 labelColor = TextPrimary
@@ -187,7 +189,7 @@ fun SleepTimerDialog(
                     FilterChip(
                         selected = false,
                         onClick = onStartEndOfTrack,
-                        label = { Text("نهاية المقطع") },
+                        label = { Text(stringResource(R.string.sleep_timer_end_of_track_chip)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = DarkSurfaceVariant,
                             labelColor = TextPrimary
@@ -208,13 +210,13 @@ fun SleepTimerDialog(
                     onClick = onCancelTimer,
                     colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = TextPrimary)
                 ) {
-                    Text("إيقاف المؤقت")
+                    Text(stringResource(R.string.sleep_timer_stop))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إغلاق", color = TextSecondary)
+                Text(stringResource(R.string.close), color = TextSecondary)
             }
         },
         containerColor = DarkSurfaceContainer,

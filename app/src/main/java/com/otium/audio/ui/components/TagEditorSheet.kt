@@ -29,6 +29,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +107,7 @@ fun TagEditorSheet(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "تعديل بيانات المقطع الصوتي",
+                        text = stringResource(R.string.tag_editor_title),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
@@ -134,7 +136,7 @@ fun TagEditorSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "مسار الملف",
+                            text = stringResource(R.string.tag_editor_file_path),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = AccentGold
                         )
@@ -162,7 +164,7 @@ fun TagEditorSheet(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("عنوان المقطع", color = TextSecondary) },
+                label = { Text(stringResource(R.string.tag_editor_field_title), color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -181,7 +183,7 @@ fun TagEditorSheet(
             OutlinedTextField(
                 value = artist,
                 onValueChange = { artist = it },
-                label = { Text("القارئ / الفنان", color = TextSecondary) },
+                label = { Text(stringResource(R.string.tag_editor_field_artist), color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -200,7 +202,7 @@ fun TagEditorSheet(
             OutlinedTextField(
                 value = album,
                 onValueChange = { album = it },
-                label = { Text("الألبوم", color = TextSecondary) },
+                label = { Text(stringResource(R.string.tag_editor_field_album), color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -237,7 +239,7 @@ fun TagEditorSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "حفظ التعديلات",
+                    text = stringResource(R.string.tag_editor_save),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }

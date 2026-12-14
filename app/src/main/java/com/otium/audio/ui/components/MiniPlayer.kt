@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import com.otium.audio.data.model.Song
 import com.otium.audio.ui.theme.DarkCardBorder
 import com.otium.audio.ui.theme.DarkSurface
@@ -365,7 +367,7 @@ fun MiniPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
-                            contentDescription = "التالي",
+                            contentDescription = stringResource(R.string.cd_next),
                             tint = TextSecondary,
                             modifier = Modifier.size(22.dp)
                         )

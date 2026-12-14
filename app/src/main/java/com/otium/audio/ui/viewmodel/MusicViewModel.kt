@@ -103,7 +103,6 @@ class MusicViewModel(
     private val searchQuery = MutableStateFlow("")
 
     private var libraryLoaded = false
-    private var lastRecordedSongId: Long? = null
     private var lastWaveformSongId: Long? = null
     private var waveformJob: Job? = null
     private var sessionRestored = false
@@ -226,11 +225,6 @@ class MusicViewModel(
                         waveformJob = viewModelScope.launch(Dispatchers.IO) {
                             _waveformPeaks.value = repository.getWaveformPeaks(song)
                         }
-                    }
-
-                    if (song.id != lastRecordedSongId) {
-                        lastRecordedSongId = song.id
-                        runCatching { repository.recordHistory(song.id) }
                     }
                 }
             }.onFailure { e ->
@@ -382,6 +376,10 @@ class MusicViewModel(
         clearSongSelection()
     }
     fun removeQueueItem(index: Int) = musicController.removeQueueItem(index)
+    fun removeSongsFromQueue(songIds: Set<Long>) {
+        musicController.removeSongsFromQueue(songIds)
+        repository.refresh()
+    }
     fun moveQueueItem(fromIndex: Int, toIndex: Int) =
         musicController.moveQueueItem(fromIndex, toIndex)
     fun playQueueIndex(index: Int) = musicController.playQueueIndex(index)

@@ -66,6 +66,7 @@ object UpdateChecker {
                             continue
                         }
                         if (!name.endsWith(".apk")) continue
+                        if (name.contains("playstore", ignoreCase = true)) continue
 
                         when {
                             abi.isNotEmpty() && name.contains(abi) -> {
@@ -93,7 +94,9 @@ object UpdateChecker {
                 } else null
 
                 if (isNewerVersion(tagName, currentVersion.removePrefix("v").trim())) {
-                    val hasDirectApk = downloadUrl.startsWith("https://") && downloadUrl.endsWith(".apk")
+                    val hasDirectApk = downloadUrl.startsWith("https://") &&
+                        downloadUrl.endsWith(".apk") &&
+                        !expectedSha256.isNullOrBlank()
                     return@withContext UpdateInfo(
                         versionName = "v$tagName",
                         releaseNotes = body.take(300),

@@ -49,6 +49,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,7 +111,7 @@ internal fun MasterSongListView(
     if (songs.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "لم يتم العثور على أي مقاطع صوتية",
+                text = stringResource(R.string.empty_no_audio_tracks),
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -178,7 +180,7 @@ internal fun ArtistListView(
 ) {
     if (artists.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا يوجد فنانون", color = TextSecondary)
+            Text(stringResource(R.string.empty_no_artists), color = TextSecondary)
         }
         return
     }
@@ -222,7 +224,7 @@ internal fun ArtistListView(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${artist.songCount} مقطع صوتي",
+                        text = stringResource(R.string.track_count_audio, artist.songCount),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                         color = TextSecondary
                     )
@@ -255,7 +257,7 @@ internal fun AlbumListView(
     val context = LocalContext.current
     if (albums.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا توجد ألبومات", color = TextSecondary)
+            Text(stringResource(R.string.empty_no_albums), color = TextSecondary)
         }
         return
     }
@@ -320,7 +322,7 @@ internal fun AlbumListView(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "${album.songCount} مقطع",
+                            text = stringResource(R.string.track_count_short, album.songCount),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -362,7 +364,7 @@ internal fun FolderListView(
 ) {
     if (folders.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا توجد مجلدات صوتية", color = TextSecondary)
+            Text(stringResource(R.string.empty_no_folders), color = TextSecondary)
         }
         return
     }
@@ -404,7 +406,7 @@ internal fun FolderListView(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${folder.songCount} مقطع",
+                        text = stringResource(R.string.track_count_short, folder.songCount),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                         color = TextSecondary
                     )
@@ -446,18 +448,18 @@ internal fun PlaylistsView(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             containerColor = DarkSurfaceContainer,
-            title = { Text("حذف قائمة التشغيل", color = TextPrimary) },
+            title = { Text(stringResource(R.string.delete_playlist_title), color = TextPrimary) },
             text = {
-                Text("سيتم حذف قائمة «${target.name}». ستبقى المقاطع الصوتية في مكتبتك كما هي.", color = TextSecondary)
+                Text(stringResource(R.string.delete_playlist_message, target.name), color = TextSecondary)
             },
             confirmButton = {
                 TextButton(onClick = {
                     onDeletePlaylist(target.playlistId)
                     pendingDelete = null
-                }) { Text("حذف", color = ErrorRed) }
+                }) { Text(stringResource(R.string.delete), color = ErrorRed) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("إلغاء", color = TextSecondary) }
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel), color = TextSecondary) }
             }
         )
     }
@@ -466,7 +468,7 @@ internal fun PlaylistsView(
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             item(key = "smart_header") {
                 Text(
-                    text = "القوائم الذكية",
+                    text = stringResource(R.string.smart_playlists_section),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = AccentGold,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
@@ -499,7 +501,7 @@ internal fun PlaylistsView(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "التدوير الأسبوعي",
+                            text = stringResource(R.string.smart_weekly_rotation),
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp
@@ -508,7 +510,7 @@ internal fun PlaylistsView(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "$weeklyRotationCount مقطع  •  الأكثر استماعاً خلال الأسبوع",
+                            text = stringResource(R.string.smart_weekly_rotation_desc, weeklyRotationCount),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                             color = TextSecondary
                         )
@@ -543,7 +545,7 @@ internal fun PlaylistsView(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "جواهر منسية",
+                            text = stringResource(R.string.smart_forgotten_gems),
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp
@@ -552,7 +554,7 @@ internal fun PlaylistsView(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "$forgottenGemsCount مقطع  •  مفضلتك التي لم تسمعها مؤخراً",
+                            text = stringResource(R.string.smart_forgotten_gems_desc, forgottenGemsCount),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                             color = TextSecondary
                         )
@@ -563,7 +565,7 @@ internal fun PlaylistsView(
 
             item(key = "user_playlists_header") {
                 Text(
-                    text = "قوائمي (${playlists.size})",
+                    text = stringResource(R.string.my_playlists_header, playlists.size),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = TextSecondary,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
@@ -578,7 +580,7 @@ internal fun PlaylistsView(
                             .padding(vertical = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("لا توجد قوائم مخصصة حتى الآن", color = TextSecondary, fontSize = 13.sp)
+                        Text(stringResource(R.string.no_custom_playlists), color = TextSecondary, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -650,7 +652,7 @@ internal fun PlaylistsView(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("قائمة جديدة", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.new_playlist_button), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -666,12 +668,12 @@ internal fun CreatePlaylistDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DarkSurfaceContainer,
-        title = { Text("قائمة تشغيل جديدة", color = TextPrimary, fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.new_playlist_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = { Text("اسم القائمة", color = TextSecondary) },
+                placeholder = { Text(stringResource(R.string.playlist_name), color = TextSecondary) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onCreate(name.trim()) }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -691,11 +693,11 @@ internal fun CreatePlaylistDialog(
                 enabled = name.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentGold, contentColor = MaterialTheme.colorScheme.onPrimary)
             ) {
-                Text("إنشاء", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.create), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = TextSecondary) }
         }
     )
 }

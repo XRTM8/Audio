@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -108,10 +107,22 @@ class AudioRepositoryImpl(
                 val validIds = newSongs.map { it.id }
                 val validIdSet = validIds.toHashSet()
                 if (embeddedCacheDir.isDirectory) {
-                    embeddedCacheDir.listFiles()?.forEach { file ->
+                    val files = embeddedCacheDir.listFiles()
+                    var totalBytes = 0L
+                    files?.forEach { file ->
                         val id = file.name.removeSuffix(".jpg").toLongOrNull()
                         if (id != null && id !in validIdSet) {
                             file.delete()
+                        } else {
+                            totalBytes += file.length()
+                        }
+                    }
+                    if (totalBytes > MAX_EMBEDDED_ART_CACHE_BYTES && files != null) {
+                        val remaining = files.filter { it.exists() }.sortedBy { it.lastModified() }
+                        for (oldFile in remaining) {
+                            if (totalBytes <= MAX_EMBEDDED_ART_CACHE_BYTES) break
+                            val len = oldFile.length()
+                            if (oldFile.delete()) totalBytes -= len
                         }
                     }
                 }
@@ -394,10 +405,26 @@ class AudioRepositoryImpl(
     ): TagUpdateResult = withContext(io) {
         val song = songs.value.find { it.id == songId }
         val uri = ContentUris.withAppendedId(collection, songId)
-        var tagWriteSuccess = false
 
-        // 1. Try Scoped Storage URI write via jaudiotagger first, then direct path fallback
-        tagWriteSuccess = AudioMetadataHelper.writeAudioTagsUri(
+        // 1. Verify MediaStore write access first on Android 10+ so we trigger consent before mutating anything
+        try {
+            resolver.openFileDescriptor(uri, "rw")?.close()
+        } catch (sec: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sender = runCatching {
+                    MediaStore.createWriteRequest(resolver, listOf(uri)).intentSender
+                }.getOrNull()
+                if (sender != null) return@withContext TagUpdateResult.NeedsPermission(sender)
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                return@withContext TagUpdateResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
+            }
+            return@withContext TagUpdateResult.Failed
+        } catch (_: Throwable) {
+            // Fall through to path/URI write attempt if PFD check isn't supported
+        }
+
+        // 2. Write audio tags via jaudiotagger (URI first, direct path fallback)
+        var tagWriteSuccess = AudioMetadataHelper.writeAudioTagsUri(
             context = context,
             uri = uri,
             fallbackPath = song?.relativePath ?: "",
@@ -408,8 +435,11 @@ class AudioRepositoryImpl(
         if (!tagWriteSuccess && song != null && song.relativePath.isNotBlank()) {
             tagWriteSuccess = AudioMetadataHelper.writeAudioTags(song.relativePath, title, artist, album)
         }
+        if (!tagWriteSuccess) {
+            return@withContext TagUpdateResult.Failed
+        }
 
-        // 2. Update MediaStore row
+        // 3. Update MediaStore row only after tags succeeded so both stay in sync
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.TITLE, title)
             put(MediaStore.Audio.Media.ARTIST, artist)
@@ -431,8 +461,7 @@ class AudioRepositoryImpl(
             false
         }
 
-        val overallSuccess = tagWriteSuccess && updatedInMediaStore
-        if (overallSuccess) {
+        if (updatedInMediaStore) {
             val currentList = songs.value
             songs.value = currentList.map { s ->
                 if (s.id == songId) {
@@ -661,14 +690,13 @@ class AudioRepositoryImpl(
         }.getOrDefault(false)
     }
 
-    private fun readLibrary(previous: List<Song>): List<Song> {
+    private suspend fun readLibrary(previous: List<Song>): List<Song> {
         val byId = previous.associateBy { it.id }
         val result = ArrayList<Song>(byId.size + 32)
 
-        val cachedMetaMap = runBlocking {
-            runCatching { audioDao.getAllTrackMetadata().associateBy { it.songId } }
-                .getOrDefault(emptyMap())
-        }
+        val cachedMetaMap = runCatching {
+            withContext(io) { audioDao.getAllTrackMetadata().associateBy { it.songId } }
+        }.getOrDefault(emptyMap())
         val blacklisted = persistence.getBlacklistedFolders()
             .map { it.lowercase().trimEnd('/', '\\') }
             .filter { it.isNotBlank() }
@@ -812,6 +840,7 @@ class AudioRepositoryImpl(
         const val RESCAN_WINDOW_MS = 1_200L
         const val MIN_DURATION_MS = 1_000L
         const val RECENT_LIMIT = 50
+        const val MAX_EMBEDDED_ART_CACHE_BYTES = 100L * 1024L * 1024L
         const val UNKNOWN_TITLE = "Unknown Title"
         const val UNKNOWN_ARTIST = "Unknown Artist"
         const val UNKNOWN_ALBUM = "Unknown Album"
