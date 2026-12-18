@@ -1,6 +1,7 @@
 package com.otium.audio.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.otium.audio.ui.theme.OtiumMotion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,7 +64,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +97,8 @@ import com.otium.audio.ui.theme.LocalOtiumColors
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
 import com.otium.audio.ui.theme.TextTertiary
+import com.otium.audio.ui.theme.rememberTrackColors
+import com.otium.audio.ui.theme.sharedArtwork
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -164,17 +170,86 @@ fun MiniPlayer(
     )
 
     val isDark = LocalOtiumColors.current.isDark
-    val miniPlayerBg = if (isDark) com.otium.audio.ui.theme.DarkSheetBackground else Color.White
+    val trackColors = rememberTrackColors(context, currentSong.albumArtUri)
+    val animatedVibrant by animateColorAsState(
+        targetValue = trackColors.vibrant,
+        animationSpec = tween(500),
+        label = "mini_vibrant"
+    )
+    val animatedDarkVibrant by animateColorAsState(
+        targetValue = trackColors.darkVibrant,
+        animationSpec = tween(500),
+        label = "mini_dark_vibrant"
+    )
+
+    val baseBg = if (isDark) com.otium.audio.ui.theme.DarkSheetBackground else Color.White
+    val miniPlayerBg = remember(baseBg, animatedDarkVibrant, animatedVibrant, isDark) {
+        if (isDark) {
+            lerp(baseBg, animatedDarkVibrant, 0.28f)
+        } else {
+            lerp(baseBg, animatedVibrant, 0.08f)
+        }
+    }
+    val dynamicBorder = if (isDark) {
+        lerp(DarkCardBorder, animatedVibrant, 0.24f)
+    } else {
+        lerp(DarkCardBorder, animatedVibrant, 0.30f)
+    }
+    val dynamicProgressColor = if (isDark) {
+        lerp(Color.White, animatedVibrant, 0.45f)
+    } else {
+        lerp(Color(0xFF101217), animatedVibrant, 0.55f)
+    }
+
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 44.dp.toPx() }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val animatedSwipeX by animateFloatAsState(
+        targetValue = (dragOffsetX * 0.35f).coerceIn(-36f, 36f),
+        animationSpec = OtiumMotion.SnappySpring,
+        label = "mini_swipe_x"
+    )
 
     androidx.compose.material3.Surface(
-        color = miniPlayerBg.copy(alpha = 0.98f),
+        color = miniPlayerBg.copy(alpha = 0.96f),
         shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(0.75.dp, DarkCardBorder),
-        shadowElevation = 4.dp,
+        border = androidx.compose.foundation.BorderStroke(0.75.dp, dynamicBorder),
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .graphicsLayer {
+                translationX = animatedSwipeX
+            }
             .clip(RoundedCornerShape(16.dp))
+            .pointerInput(currentSong.id) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                    },
+                    onDragEnd = {
+                        if (abs(dragOffsetY) > abs(dragOffsetX) && dragOffsetY < -swipeThresholdPx) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPlayerClick()
+                        } else if (abs(dragOffsetX) > swipeThresholdPx) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (dragOffsetX < 0) onSkipNextClick() else onSkipPreviousClick()
+                        }
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                    },
+                    onDragCancel = {
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                    }
+                ) { change, dragAmount ->
+                    dragOffsetX += dragAmount.x
+                    dragOffsetY += dragAmount.y
+                    change.consume()
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -204,9 +279,10 @@ fun MiniPlayer(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Album Art with subtle playback breathe
+                // Album Art with subtle playback breathe + Shared Element Transition
                 Box(
                     modifier = Modifier
+                        .sharedArtwork("artwork_${currentSong.id}")
                         .graphicsLayer {
                             scaleX = artScale
                             scaleY = artScale
@@ -252,7 +328,7 @@ fun MiniPlayer(
                         ),
                         color = TextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.basicMarquee()
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -263,7 +339,7 @@ fun MiniPlayer(
                         ),
                         color = TextSecondary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.basicMarquee()
                     )
                 }
             }
@@ -380,6 +456,7 @@ fun MiniPlayer(
             MiniPlayerProgressBar(
                 positionFlow = positionFlow,
                 durationMs = durationMs,
+                activeColor = dynamicProgressColor,
                 onSeekTo = onSeekTo
             )
         }
@@ -396,6 +473,7 @@ fun MiniPlayer(
 private fun MiniPlayerProgressBar(
     positionFlow: StateFlow<Long>,
     durationMs: Long,
+    activeColor: Color,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -505,7 +583,7 @@ private fun MiniPlayerProgressBar(
                         .height(barHeight)
                         .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(barHeight / 2f))
-                        .background(if (isDark) Color.White else Color(0xFF101217))
+                        .background(activeColor)
                 )
             }
 

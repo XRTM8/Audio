@@ -1,5 +1,8 @@
 package com.otium.audio.ui.components
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.BottomSheetDefaults
@@ -49,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -285,6 +290,59 @@ fun EqualizerSheet(
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
+
+                // Import AutoEq (.txt) Parametric EQ chip
+                val eqContext = LocalContext.current
+                val autoEqLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        val text = runCatching {
+                            eqContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        }.getOrNull()
+                        val gains = text?.let { com.otium.audio.audio.dsp.AutoEqParser.parseTo10BandGains(it) }
+                        if (gains != null) {
+                            if (!state.isEnabled) onToggleEnabled(true)
+                            gains.forEachIndexed { idx, db ->
+                                if (idx < state.bands.size) {
+                                    onBandLevelChange(idx.toShort(), db)
+                                }
+                            }
+                            Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_applied), Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_invalid), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = { autoEqLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.FileOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.eq_import_autoeq),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = DarkSheetCard,
+                        labelColor = AccentGold,
+                        iconColor = AccentGold
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = AccentGold.copy(alpha = 0.4f)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

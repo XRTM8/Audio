@@ -31,12 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,9 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
-import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.data.update.UpdateInfo
 import com.otium.audio.data.update.UpdateInstaller
+import com.otium.audio.data.update.UpdateManager
+import com.otium.audio.data.update.UpdateState
 import com.otium.audio.ui.theme.DarkSurfaceContainer
 import com.otium.audio.ui.theme.ErrorRed
 import com.otium.audio.ui.theme.LocalOtiumColors
@@ -69,13 +67,16 @@ fun UpdateNotificationBanner(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
+    val updateState by UpdateManager.state.collectAsState()
 
-    var isDownloading by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val downloadingState = updateState as? UpdateState.Downloading
+    val readyState = updateState as? UpdateState.ReadyToInstall
+    val errorState = updateState as? UpdateState.Error
+    val isDownloading = downloadingState != null
+    val downloadProgress = downloadingState?.progress ?: 0
+    val errorMessage = errorState?.message
 
-    val amberColor = Color(0xFFFFB800)
+    val amberColor = LocalOtiumColors.current.searchHighlightAmber
     val cardBackground = DarkSurfaceContainer
     val borderColor = if (LocalOtiumColors.current.isDark) {
         amberColor.copy(alpha = 0.35f)
@@ -184,31 +185,10 @@ fun UpdateNotificationBanner(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (isDownloading) return@Button
-
-                        if (!update.isDirectApk) {
-                            UpdateChecker.openDownload(context, update.releasePageUrl)
-                        } else if (!UpdateInstaller.canInstallPackages(context)) {
-                            UpdateInstaller.requestInstallPermission(context)
-                            errorMessage = context.getString(R.string.update_allow_install_first)
+                        if (readyState != null) {
+                            UpdateInstaller.install(context, readyState.apkFile)
                         } else {
-                            scope.launch {
-                                isDownloading = true
-                                downloadProgress = 0
-                                errorMessage = null
-                                val apk = UpdateInstaller.download(
-                                    context = context,
-                                    url = update.downloadUrl,
-                                    expectedSha256 = update.sha256
-                                ) { percent ->
-                                    downloadProgress = percent
-                                }
-                                isDownloading = false
-                                if (apk == null) {
-                                    errorMessage = context.getString(R.string.update_verify_failed)
-                                } else if (!UpdateInstaller.install(context, apk)) {
-                                    errorMessage = context.getString(R.string.update_installer_failed)
-                                }
-                            }
+                            UpdateManager.startDownload(context, update)
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -235,7 +215,9 @@ fun UpdateNotificationBanner(
                         )
                     } else {
                         Text(
-                            text = stringResource(R.string.update_now),
+                            text = stringResource(
+                                if (readyState != null) R.string.update_install_now else R.string.update_now
+                            ),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -264,6 +246,7 @@ fun UpdateNotificationBanner(
                             indication = null,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                UpdateManager.skipVersion(context, update.versionName)
                                 onDismiss()
                             }
                         ),

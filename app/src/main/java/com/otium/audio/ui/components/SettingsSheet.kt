@@ -55,6 +55,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,9 +73,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otium.audio.BuildConfig
-import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.data.update.UpdateInfo
 import com.otium.audio.data.update.UpdateInstaller
+import com.otium.audio.data.update.UpdateManager
+import com.otium.audio.data.update.UpdateState
 import com.otium.audio.playback.BatteryOptimizationHelper
 import com.otium.audio.ui.theme.AccentCyan
 import com.otium.audio.ui.theme.AccentGold
@@ -129,12 +131,27 @@ fun SettingsSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    var isDownloading by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
-    var updateProblem by remember { mutableStateOf<String?>(null) }
-    var updateResultText by remember { mutableStateOf<String?>(null) }
-    var latestFoundUpdate by remember { mutableStateOf(availableUpdate) }
+    val globalUpdateState by UpdateManager.state.collectAsState()
+    val isCheckingUpdate = globalUpdateState is UpdateState.Checking
+    val updateResultText = when (globalUpdateState) {
+        is UpdateState.UpToDate -> stringResource(R.string.settings_up_to_date)
+        is UpdateState.Available -> stringResource(
+            R.string.settings_update_available_fmt,
+            (globalUpdateState as UpdateState.Available).info.versionName
+        )
+        else -> null
+    }
+    val latestFoundUpdate: UpdateInfo? = when (val st = globalUpdateState) {
+        is UpdateState.Available -> st.info
+        is UpdateState.Downloading -> st.info
+        is UpdateState.ReadyToInstall -> st.info
+        is UpdateState.Error -> st.info
+        else -> availableUpdate
+    }
+    val isDownloading = globalUpdateState is UpdateState.Downloading
+    val downloadProgress = (globalUpdateState as? UpdateState.Downloading)?.progress ?: 0
+    val readyApk = (globalUpdateState as? UpdateState.ReadyToInstall)?.apkFile
+    val updateProblem = (globalUpdateState as? UpdateState.Error)?.message
     var backupStatusText by remember { mutableStateOf<String?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -268,18 +285,7 @@ fun SettingsSheet(
                         isLoading = isCheckingUpdate,
                         enabled = !isCheckingUpdate,
                         onClick = {
-                            scope.launch {
-                                isCheckingUpdate = true
-                                updateResultText = null
-                                val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
-                                isCheckingUpdate = false
-                                if (result != null) {
-                                    latestFoundUpdate = result
-                                    updateResultText = context.getString(R.string.settings_update_available_fmt, result.versionName)
-                                } else {
-                                    updateResultText = context.getString(R.string.settings_up_to_date)
-                                }
-                            }
+                            UpdateManager.checkForUpdates(context, force = true)
                         }
                     )
                 }
@@ -287,7 +293,7 @@ fun SettingsSheet(
                 if (updateResultText != null && latestFoundUpdate == null) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = updateResultText ?: "",
+                        text = updateResultText,
                         style = MaterialTheme.typography.bodySmall,
                         color = SuccessGreen
                     )
@@ -314,7 +320,7 @@ fun SettingsSheet(
                                     if (update.releaseNotes.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = update.releaseNotes.take(140) + if (update.releaseNotes.length > 140) "..." else "",
+                                            text = update.releaseNotes.take(220) + if (update.releaseNotes.length > 220) "..." else "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextPrimary
                                         )
@@ -322,30 +328,10 @@ fun SettingsSheet(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
                                         onClick = {
-                                            if (!update.isDirectApk) {
-                                                UpdateChecker.openDownload(context, update.releasePageUrl)
-                                            } else if (!UpdateInstaller.canInstallPackages(context)) {
-                                                UpdateInstaller.requestInstallPermission(context)
-                                                updateProblem = context.getString(R.string.settings_update_allow_install)
+                                            if (readyApk != null) {
+                                                UpdateInstaller.install(context, readyApk)
                                             } else {
-                                                scope.launch {
-                                                    isDownloading = true
-                                                    downloadProgress = 0
-                                                    updateProblem = null
-                                                    val apk = UpdateInstaller.download(
-                                                        context = context,
-                                                        url = update.downloadUrl,
-                                                        expectedSha256 = update.sha256
-                                                    ) { percent ->
-                                                        downloadProgress = percent
-                                                    }
-                                                    isDownloading = false
-                                                    if (apk == null) {
-                                                        updateProblem = context.getString(R.string.settings_update_download_failed)
-                                                    } else if (!UpdateInstaller.install(context, apk)) {
-                                                        updateProblem = context.getString(R.string.update_installer_failed)
-                                                    }
-                                                }
+                                                UpdateManager.startDownload(context, update)
                                             }
                                         },
                                         enabled = !isDownloading,
@@ -362,7 +348,11 @@ fun SettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            if (isDownloading) stringResource(R.string.settings_downloading_pct, downloadProgress) else stringResource(R.string.update_now),
+                                            when {
+                                                isDownloading -> stringResource(R.string.settings_downloading_pct, downloadProgress)
+                                                readyApk != null -> stringResource(R.string.update_install_now)
+                                                else -> stringResource(R.string.update_now)
+                                            },
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
@@ -606,6 +596,38 @@ fun SettingsSheet(
                     subtitle = stringResource(R.string.settings_resume_headset_sub),
                     checked = isResumeOnHeadsetConnect,
                     onCheckedChange = onToggleResumeOnHeadsetConnect,
+                    switchColors = studioSwitchColors
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // ── Section: Visual Studios ─────────────────────────────────────
+            SettingsSectionLabel(stringResource(R.string.settings_section_visual_studios))
+            val isSquigglyEnabled by com.otium.audio.ui.theme.VisualStudiosPreferences
+                .isSquigglyScrubber(context)
+                .collectAsState()
+            val isAdaptiveThemeEnabled by com.otium.audio.ui.theme.VisualStudiosPreferences
+                .isAdaptiveTheme(context)
+                .collectAsState()
+            SettingsGroupCard {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_squiggly_scrubber),
+                    subtitle = stringResource(R.string.settings_squiggly_scrubber_sub),
+                    checked = isSquigglyEnabled,
+                    onCheckedChange = { enabled ->
+                        com.otium.audio.ui.theme.VisualStudiosPreferences.setSquigglyScrubber(context, enabled)
+                    },
+                    switchColors = studioSwitchColors
+                )
+                SettingsCardDivider()
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_adaptive_theme),
+                    subtitle = stringResource(R.string.settings_adaptive_theme_sub),
+                    checked = isAdaptiveThemeEnabled,
+                    onCheckedChange = { enabled ->
+                        com.otium.audio.ui.theme.VisualStudiosPreferences.setAdaptiveTheme(context, enabled)
+                    },
                     switchColors = studioSwitchColors
                 )
             }

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
@@ -37,14 +38,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.absoluteValue
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,7 +60,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -82,8 +84,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +104,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -111,6 +112,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -171,6 +173,7 @@ import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
 import com.otium.audio.ui.theme.TextTertiary
 import com.otium.audio.ui.theme.rememberTrackColors
+import com.otium.audio.ui.theme.sharedArtwork
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -242,7 +245,9 @@ fun NowPlayingScreen(
     modifier = modifier
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+enum class PlayerDeckStyle { CARD, VINYL, POSTER }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun NowPlayingScreen(
     song: Song,
@@ -334,6 +339,22 @@ fun NowPlayingScreen(
     var showSleepTimer  by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showAudioInspector by remember { mutableStateOf(false) }
+    var deckStyle       by rememberSaveable { mutableStateOf(PlayerDeckStyle.CARD) }
+    val isVinylMode     = deckStyle == PlayerDeckStyle.VINYL
+
+    val vinylRotation = remember { Animatable(0f) }
+    LaunchedEffect(isVinylMode, isPlaying) {
+        if (isVinylMode && isPlaying) {
+            while (true) {
+                val target = vinylRotation.value + 360f
+                vinylRotation.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 12000, easing = LinearEasing)
+                )
+                vinylRotation.snapTo(vinylRotation.value % 360f)
+            }
+        }
+    }
 
     var lyricsState by remember { mutableStateOf<LyricsLoadState>(LyricsLoadState.Idle) }
     LaunchedEffect(song.relativePath, song.id, showLyrics) {
@@ -501,16 +522,16 @@ fun NowPlayingScreen(
             )
             .background(AmbientBackdrop)
     ) {
-            // Ambient Aura Glow behind artwork
+            // Ambient Aura Glow behind artwork (dual-tone Opentune/Campfire atmosphere)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp)
+                    .height(460.dp)
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                animatedDominant.copy(alpha = 0.32f),
-                                animatedVibrant.copy(alpha = 0.08f),
+                                animatedDominant.copy(alpha = 0.40f),
+                                animatedVibrant.copy(alpha = 0.14f),
                                 DarkSurface.copy(alpha = 0f)
                             )
                         )
@@ -568,7 +589,18 @@ fun NowPlayingScreen(
                                     positionFlow = positionFlow,
                                     onSeekTo = onSeekTo,
                                     activeColor = animatedVibrant,
-                                    isLoading = isLyricsLoading
+                                    isLoading = isLyricsLoading,
+                                    songTitle = song.displayTitle,
+                                    artistName = song.artist,
+                                    onShareLyric = { quote ->
+                                        com.otium.audio.data.lyrics.LyricCardExporter.shareLyricCard(
+                                            context = context,
+                                            quote = quote,
+                                            songTitle = song.displayTitle,
+                                            artistName = song.artist,
+                                            accentArgb = animatedVibrant.toArgb()
+                                        )
+                                    }
                                 )
                             }
                         } else {
@@ -601,7 +633,7 @@ fun NowPlayingScreen(
                                             .build()
                                     }
 
-                                    Box(
+                                    BoxWithConstraints(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
@@ -616,11 +648,11 @@ fun NowPlayingScreen(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        val squareSize = minOf(maxWidth, maxHeight) * 0.94f
                                         // Hardware-accelerated GPU ambient halo glow (zero recompositions during swipe)
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth(0.96f)
-                                                .aspectRatio(1f)
+                                                .size(squareSize)
                                                 .scale(1.22f)
                                                 .graphicsLayer {
                                                     val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
@@ -635,18 +667,51 @@ fun NowPlayingScreen(
                                                 )
                                         )
 
+                                        val artShape = when (deckStyle) {
+                                            PlayerDeckStyle.VINYL -> CircleShape
+                                            PlayerDeckStyle.POSTER -> RoundedCornerShape(14.dp)
+                                            PlayerDeckStyle.CARD -> RoundedCornerShape(20.dp)
+                                        }
+                                        val isCurrentPage = page == pagerState.currentPage
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth(0.96f)
-                                                .aspectRatio(1f)
+                                                .then(
+                                                    if (isCurrentPage) Modifier.sharedArtwork("artwork_${pageSong.id}")
+                                                    else Modifier
+                                                )
+                                                .then(
+                                                    if (deckStyle == PlayerDeckStyle.POSTER) {
+                                                        Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f)
+                                                    } else {
+                                                        Modifier.size(squareSize)
+                                                    }
+                                                )
+                                                .graphicsLayer {
+                                                    if (isVinylMode && page == pagerState.currentPage) {
+                                                        rotationZ = vinylRotation.value
+                                                    }
+                                                }
                                                 .shadow(
                                                     elevation = if (page == pagerState.currentPage) artShadowElevation else 6.dp,
-                                                    shape = RoundedCornerShape(20.dp),
+                                                    shape = artShape,
                                                     ambientColor = Color.Black.copy(alpha = 0.45f),
                                                     spotColor = Color.Black.copy(alpha = 0.35f)
                                                 )
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(DarkSurfaceVariant),
+                                                .clip(artShape)
+                                                .background(DarkSurfaceVariant)
+                                                .combinedClickable(
+                                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = {},
+                                                    onDoubleClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        deckStyle = when (deckStyle) {
+                                                            PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
+                                                            PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
+                                                            PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
+                                                        }
+                                                    }
+                                                ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             AudiophileVinylCover()
@@ -655,12 +720,101 @@ fun NowPlayingScreen(
                                                 model = pageCoverRequest,
                                                 contentDescription = pageSong.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.matchParentSize()
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .then(
+                                                        if (isVinylMode) Modifier.padding(14.dp).clip(CircleShape)
+                                                        else Modifier
+                                                    )
                                             )
+
+                                            if (deckStyle == PlayerDeckStyle.POSTER) {
+                                                // Cinema vignette + subtle format badge for Poster Mode
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                colors = listOf(
+                                                                    Color.Transparent,
+                                                                    Color.Transparent,
+                                                                    Color.Black.copy(alpha = 0.55f)
+                                                                )
+                                                            )
+                                                        )
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(12.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.Black.copy(alpha = 0.55f))
+                                                        .border(0.6.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = pageSong.audioFormatBadge,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        letterSpacing = 0.8.sp
+                                                    )
+                                                }
+                                            }
+
+                                            if (isVinylMode) {
+                                                // Vinyl center spindle & subtle outer groove ring
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(AmbientBackdrop)
+                                                        .border(1.5.dp, animatedVibrant.copy(alpha = 0.6f), CircleShape)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Subtle clickable Deck Style indicator pill
+                    if (!showLyrics) {
+                        val deckLabel = when (deckStyle) {
+                            PlayerDeckStyle.CARD -> "CARD"
+                            PlayerDeckStyle.VINYL -> "VINYL"
+                            PlayerDeckStyle.POSTER -> "POSTER"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 36.dp, top = 12.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    deckStyle = when (deckStyle) {
+                                        PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
+                                        PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
+                                        PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = deckLabel,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
                         }
                     }
                 }
@@ -814,6 +968,9 @@ fun NowPlayingScreen(
 
                 // ── Track Precision Slider ──────────────────────────────────
                 val waveformPeaks = waveformPeaksFlow?.collectAsState()?.value
+                val useSquiggly by com.otium.audio.ui.theme.VisualStudiosPreferences
+                    .isSquigglyScrubber(context)
+                    .collectAsState()
                 TrackSlider(
                     positionFlow = positionFlow,
                     durationMs = durationMs,
@@ -821,6 +978,9 @@ fun NowPlayingScreen(
                     onSeekBy = onSeekBy,
                     waveformSeed = song.id,
                     waveformPeaks = waveformPeaks,
+                    isPlaying = isPlaying,
+                    useSquiggly = useSquiggly,
+                    activeColor = animatedVibrant,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
 
@@ -839,7 +999,43 @@ fun NowPlayingScreen(
                     haptic = haptic
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // ── One-Tap Quick Sound Profiles (Opentune-inspired DSP shortcuts) ──
+                com.otium.audio.ui.components.nowplaying.QuickSoundProfilesRow(
+                    playbackSpeed = playbackSpeed,
+                    equalizerState = equalizerState,
+                    activeAccent = animatedVibrant,
+                    haptic = haptic,
+                    onStudioFlat = {
+                        onSetPlaybackSpeed(1.0f)
+                        onEqualizerPresetSelected("Flat")
+                        onBassBoostChange(0)
+                        onReverbChange(0)
+                    },
+                    onWarmAnalog = {
+                        onToggleEqualizer(true)
+                        onSetPlaybackSpeed(1.0f)
+                        onReverbChange(0)
+                        onBassBoostChange(350)
+                        onClarityChange(200)
+                    },
+                    onConcertHall = {
+                        onToggleEqualizer(true)
+                        onSetPlaybackSpeed(1.0f)
+                        onReverbPresetChange("Hall")
+                        onReverbChange(400)
+                    },
+                    onSlowedReverb = {
+                        onToggleEqualizer(true)
+                        onSetPlaybackSpeed(0.85f)
+                        onReverbPresetChange("Hall")
+                        onReverbChange(550)
+                        onBassBoostChange(200)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // ── Clean Quick Action Bar (Queue, Lyrics, EQ, Sleep Timer) ──
                 Row(

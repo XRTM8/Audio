@@ -151,7 +151,7 @@ internal fun MasterSongListView(
                     onToggleSelect = onToggleSelect
                 )
             }
-            item { Spacer(modifier = Modifier.height(10.dp)) }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
 
         if (hasScroller) {

@@ -1,8 +1,13 @@
 package com.otium.audio.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -48,6 +53,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -153,7 +162,10 @@ fun TrackSlider(
     modifier: Modifier = Modifier,
     onSeekBy: ((Long) -> Unit)? = null,
     waveformSeed: Long = 0L,
-    waveformPeaks: FloatArray? = null
+    waveformPeaks: FloatArray? = null,
+    isPlaying: Boolean = true,
+    useSquiggly: Boolean = false,
+    activeColor: Color? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val position by positionFlow.collectAsState()
@@ -287,46 +299,117 @@ fun TrackSlider(
                 }
 
                 val isDark = LocalOtiumColors.current.isDark
-                val playedBarColor = if (isDark) Color.White else Color(0xFF101217)
+                val playedBarColor = activeColor ?: if (isDark) Color.White else Color(0xFF101217)
                 val unplayedBarColor = if (isDark) Color(0x38FFFFFF) else Color(0x30101217)
 
-                // 1. Subtle hairline baseline track
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .align(Alignment.Center)
-                        .background(if (isDark) Color(0x1AFFFFFF) else Color(0x18000000))
-                )
-
-                // 2. Interactive Waveform Bars
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(waveformHeight)
-                        .align(Alignment.Center)
-                ) {
-                    val canvasH = size.height
-                    val centerY = canvasH / 2f
-                    val cornerRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
-                    val minBarH = with(density) { 3.dp.toPx() }
-
-                    for (i in 0 until barCount) {
-                        val barLeft = i * barSlotPx
-                        val barCenter = barLeft + barWidthPx / 2f
-                        val peak = peaks.getOrElse(i) { 0.35f }
-                        val barH = (peak * canvasH).coerceIn(minBarH, canvasH)
-                        val top = centerY - barH / 2f
-
-                        val isPlayed = barCenter <= thumbCenterPx
-                        val barColor = if (isPlayed) playedBarColor else unplayedBarColor
-
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(barLeft, top),
-                            size = Size(barWidthPx, barH),
-                            cornerRadius = cornerRadius
+                if (useSquiggly) {
+                    val wavePhase = if (isPlaying && !isDragging) {
+                        val waveTransition = rememberInfiniteTransition(label = "squiggly_wave")
+                        waveTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = (2.0 * Math.PI).toFloat(),
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                                repeatMode = RepeatMode.Restart
+                            ),
+                            label = "squiggly_phase"
                         )
+                    } else {
+                        remember { mutableFloatStateOf(0f) }
+                    }
+                    val amplitudeDp by animateDpAsState(
+                        targetValue = if (isPlaying && !isDragging) 3.2.dp else 0.dp,
+                        animationSpec = tween(220),
+                        label = "squiggly_amp"
+                    )
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .align(Alignment.Center)
+                    ) {
+                        val centerY = size.height / 2f
+                        val strokePx = with(density) { 3.2.dp.toPx() }
+                        val ampPx = with(density) { amplitudeDp.toPx() }
+                        val wavelengthPx = with(density) { 26.dp.toPx() }
+                        val stepPx = with(density) { 2.5.dp.toPx() }
+                        val playedEndX = thumbCenterPx.coerceIn(0f, size.width)
+
+                        // Unplayed straight track
+                        if (playedEndX < size.width) {
+                            drawLine(
+                                color = unplayedBarColor,
+                                start = Offset(playedEndX, centerY),
+                                end = Offset(size.width, centerY),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        // Played squiggly sinusoidal path
+                        if (playedEndX > 0f) {
+                            val path = Path()
+                            val twoPi = (2.0 * Math.PI).toFloat()
+                            var x = 0f
+                            val startY = centerY + ampPx * kotlin.math.sin(wavePhase.value)
+                            path.moveTo(0f, startY)
+                            while (x < playedEndX) {
+                                x = (x + stepPx).coerceAtMost(playedEndX)
+                                val angle = (x / wavelengthPx) * twoPi + wavePhase.value
+                                val y = centerY + ampPx * kotlin.math.sin(angle)
+                                path.lineTo(x, y)
+                            }
+                            drawPath(
+                                path = path,
+                                color = playedBarColor,
+                                style = Stroke(
+                                    width = strokePx,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    // 1. Subtle hairline baseline track
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.Center)
+                            .background(if (isDark) Color(0x1AFFFFFF) else Color(0x18000000))
+                    )
+
+                    // 2. Interactive Waveform Bars
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(waveformHeight)
+                            .align(Alignment.Center)
+                    ) {
+                        val canvasH = size.height
+                        val centerY = canvasH / 2f
+                        val cornerRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
+                        val minBarH = with(density) { 3.dp.toPx() }
+
+                        for (i in 0 until barCount) {
+                            val barLeft = i * barSlotPx
+                            val barCenter = barLeft + barWidthPx / 2f
+                            val peak = peaks.getOrElse(i) { 0.35f }
+                            val barH = (peak * canvasH).coerceIn(minBarH, canvasH)
+                            val top = centerY - barH / 2f
+
+                            val isPlayed = barCenter <= thumbCenterPx
+                            val barColor = if (isPlayed) playedBarColor else unplayedBarColor
+
+                            drawRoundRect(
+                                color = barColor,
+                                topLeft = Offset(barLeft, top),
+                                size = Size(barWidthPx, barH),
+                                cornerRadius = cornerRadius
+                            )
+                        }
                     }
                 }
 

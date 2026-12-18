@@ -75,8 +75,6 @@ import com.otium.audio.ui.theme.TextTertiary
 private val EmptyRowInteractionSource = MutableInteractionSource()
 
 
-private val SearchHighlightAmber = Color(0xFFFFB800) // Distinct radiant studio amber
-
 private val TitleStyleRegular = TextStyle(
     fontWeight = FontWeight.Medium,
     fontSize = 14.sp,
@@ -91,7 +89,7 @@ private val SubtitleStyle = TextStyle(
     textDirection = TextDirection.ContentOrLtr,
     fontSize = 11.5.sp
 )
-private val failedArtUris: MutableSet<android.net.Uri> = java.util.Collections.synchronizedSet(HashSet<android.net.Uri>())
+private val failedArtUris = android.util.LruCache<android.net.Uri, Boolean>(256)
 
 /**
  * Ultra-optimized 120 FPS Audiophile Track Row.
@@ -116,7 +114,7 @@ fun SongListItem(
 ) {
     val context = LocalContext.current
 
-    val hasAlbumArt = song.albumArtUri != android.net.Uri.EMPTY && !failedArtUris.contains(song.albumArtUri)
+    val hasAlbumArt = song.albumArtUri != android.net.Uri.EMPTY && failedArtUris.get(song.albumArtUri) == null
 
     // Memory-pooled direct GPU hardware thumbnail for zero-jank 120Hz fling scrolling.
     // Skips Coil entirely if the track has no artwork or failed (zero IPC, zero FileNotFoundException).
@@ -132,7 +130,7 @@ fun SongListItem(
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .listener(
                     onError = { _, _ ->
-                        failedArtUris.add(song.albumArtUri)
+                        failedArtUris.put(song.albumArtUri, true)
                     }
                 )
                 .build()
@@ -175,7 +173,7 @@ fun SongListItem(
     val dividerColor = DarkCardBorder
     val goldColor = AccentGold
     val activeIndicatorColor = AccentTitaniumWhite
-    val highlightColor = SearchHighlightAmber
+    val highlightColor = LocalOtiumColors.current.searchHighlightAmber
     val titleDefaultColor = if (isCurrentSong) AccentTitaniumWhite else TextPrimary
     val subtitleDefaultColor = TextSecondary
 

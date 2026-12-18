@@ -613,6 +613,11 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
+            if (controller.packageName != packageName) {
+                return Futures.immediateFuture(
+                    SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED)
+                )
+            }
             when (customCommand.customAction) {
                 COMMAND_SET_SKIP_SILENCE -> {
                     val enabled = args.getBoolean(EXTRA_SKIP_SILENCE, false)

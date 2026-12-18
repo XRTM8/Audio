@@ -14,6 +14,9 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,6 +26,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +50,8 @@ import com.otium.audio.ui.screens.HomeScreen
 import com.otium.audio.ui.screens.NowPlayingScreen
 import com.otium.audio.ui.screens.PermissionScreen
 import com.otium.audio.ui.theme.DarkSurface
+import com.otium.audio.ui.theme.LocalAnimatedVisibilityScope
+import com.otium.audio.ui.theme.LocalSharedTransitionScope
 import com.otium.audio.ui.theme.OtiumAudioTheme
 import com.otium.audio.ui.viewmodel.MusicViewModel
 import com.otium.audio.ui.actions.PlaybackActions
@@ -93,7 +99,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            OtiumAudioTheme(darkTheme = uiState.isDarkMode) {
+            val isAdaptiveTheme by com.otium.audio.ui.theme.VisualStudiosPreferences
+                .isAdaptiveTheme(this@MainActivity)
+                .collectAsState()
+            val activeArtUri = uiState.playbackState.currentSong?.albumArtUri ?: android.net.Uri.EMPTY
+            val trackColors = com.otium.audio.ui.theme.rememberTrackColors(this@MainActivity, activeArtUri)
+            val animatedAdaptiveAccent by animateColorAsState(
+                targetValue = if (isAdaptiveTheme && activeArtUri != android.net.Uri.EMPTY) {
+                    trackColors.vibrant
+                } else {
+                    if (uiState.isDarkMode) androidx.compose.ui.graphics.Color.White else com.otium.audio.ui.theme.BurgundyDeep
+                },
+                animationSpec = tween(550),
+                label = "global_adaptive_accent"
+            )
+
+            OtiumAudioTheme(
+                darkTheme = uiState.isDarkMode,
+                adaptiveAccent = if (isAdaptiveTheme && activeArtUri != android.net.Uri.EMPTY) animatedAdaptiveAccent else null
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background
@@ -111,6 +135,15 @@ class MainActivity : ComponentActivity() {
                         if (hasRequiredAudioPermission(this@MainActivity)) {
                             viewModel.onPermissionGranted()
                         }
+                        kotlinx.coroutines.delay(2500L)
+                        com.otium.audio.data.update.UpdateManager.checkForUpdates(this@MainActivity, force = false)
+                    }
+
+                    val managedBannerUpdate by com.otium.audio.data.update.UpdateManager.bannerUpdate.collectAsState()
+                    val effectiveUiState = if (managedBannerUpdate != null && uiState.availableUpdate == null) {
+                        uiState.copy(availableUpdate = managedBannerUpdate)
+                    } else {
+                        uiState
                     }
 
                     val playbackActions = remember(viewModel) {
@@ -191,7 +224,10 @@ class MainActivity : ComponentActivity() {
                             onSaveMetadata = viewModel::saveSongMetadata,
                             onSongLongPress = { songForOptions = it },
                             onDismissTagEditor = { viewModel.openTagEditor(null) },
-                            onDismissUpdate = viewModel::dismissUpdate,
+                            onDismissUpdate = {
+                                com.otium.audio.data.update.UpdateManager.dismissBanner()
+                                viewModel.dismissUpdate()
+                            },
                             onRescanLibrary = viewModel::rescanLibrary,
                             onSortOrderChanged = viewModel::setSortOrder,
                             onToggleDarkMode = viewModel::toggleDarkMode,
@@ -216,16 +252,19 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        HomeScreen(
-                            uiState = uiState,
-                            positionFlow = viewModel.position,
-                            libraryActions = libraryActions,
-                            playbackActions = playbackActions,
-                            equalizerActions = equalizerActions,
-                            onOpenNowPlaying = { viewModel.setNowPlayingExpanded(true) },
-                            onOpenEqualizer = { showHomeEqualizer = true },
-                            onBatchDeleteClick = { songsToDelete = it }
-                        )
+                        @OptIn(ExperimentalSharedTransitionApi::class)
+                        SharedTransitionLayout {
+                            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                HomeScreen(
+                                    uiState = effectiveUiState,
+                                    positionFlow = viewModel.position,
+                                    libraryActions = libraryActions,
+                                    playbackActions = playbackActions,
+                                    equalizerActions = equalizerActions,
+                                    onOpenNowPlaying = { viewModel.setNowPlayingExpanded(true) },
+                                    onOpenEqualizer = { showHomeEqualizer = true },
+                                    onBatchDeleteClick = { songsToDelete = it }
+                                )
 
                         if (songForOptions != null) {
                             SongOptionsBottomSheet(
@@ -396,25 +435,27 @@ class MainActivity : ComponentActivity() {
                                     viewModel.setNowPlayingExpanded(false)
                                 }
 
-                                NowPlayingScreen(
-                                    song = currentSong,
-                                    isPlaying = uiState.playbackState.isPlaying,
-                                    positionFlow = viewModel.position,
-                                    waveformPeaksFlow = viewModel.waveformPeaks,
-                                    durationMs = uiState.playbackState.durationMs,
-                                    repeatMode = uiState.playbackState.repeatMode,
-                                    isShuffleEnabled = uiState.playbackState.isShuffleEnabled,
-                                    playbackSpeed = uiState.playbackState.playbackSpeed,
-                                    equalizerState = uiState.equalizerState,
-                                    queue = if (uiState.playbackState.queue.isNotEmpty()) uiState.playbackState.queue else uiState.songs,
-                                    sleepTimerState = uiState.sleepTimerState,
-                                    playbackActions = playbackActions,
-                                    equalizerActions = equalizerActions,
-                                    queueActions = queueActions,
-                                    sleepTimerActions = sleepTimerActions,
-                                    onCollapse = { viewModel.setNowPlayingExpanded(false) },
-                                    onEditTagClick = { viewModel.openTagEditor(currentSong) }
-                                )
+                                CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                                    NowPlayingScreen(
+                                        song = currentSong,
+                                        isPlaying = uiState.playbackState.isPlaying,
+                                        positionFlow = viewModel.position,
+                                        waveformPeaksFlow = viewModel.waveformPeaks,
+                                        durationMs = uiState.playbackState.durationMs,
+                                        repeatMode = uiState.playbackState.repeatMode,
+                                        isShuffleEnabled = uiState.playbackState.isShuffleEnabled,
+                                        playbackSpeed = uiState.playbackState.playbackSpeed,
+                                        equalizerState = uiState.equalizerState,
+                                        queue = if (uiState.playbackState.queue.isNotEmpty()) uiState.playbackState.queue else uiState.songs,
+                                        sleepTimerState = uiState.sleepTimerState,
+                                        playbackActions = playbackActions,
+                                        equalizerActions = equalizerActions,
+                                        queueActions = queueActions,
+                                        sleepTimerActions = sleepTimerActions,
+                                        onCollapse = { viewModel.setNowPlayingExpanded(false) },
+                                        onEditTagClick = { viewModel.openTagEditor(currentSong) }
+                                    )
+                                }
                             }
                         }
 
@@ -426,6 +467,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onDismiss = { viewModel.openTagEditor(null) }
                             )
+                        }
+                            }
                         }
                     }
                 }

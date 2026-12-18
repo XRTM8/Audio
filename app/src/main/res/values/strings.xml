@@ -292,4 +292,26 @@
     <string name="settings_battery_allow_sub">Tap to disable battery restrictions and prevent audio drops</string>
     <string name="settings_github_title">Otium Audio on GitHub</string>
     <string name="settings_github_sub">Official repository and release changelog</string>
+    <string name="settings_section_visual_studios">Visual Studios</string>
+    <string name="settings_squiggly_scrubber">Squiggly Progress Bar</string>
+    <string name="settings_squiggly_scrubber_sub">Animated sinusoidal wave scrubber during playback</string>
+    <string name="settings_adaptive_theme">Adaptive Cover Art Theme</string>
+    <string name="settings_adaptive_theme_sub">Tint app accents dynamically from current album artwork</string>
+    <string name="lyrics_share_quote">Share Card</string>
+    <string name="eq_import_autoeq">Import AutoEq (.txt)</string>
+    <string name="eq_autoeq_applied">AutoEq profile applied</string>
+    <string name="eq_autoeq_invalid">No valid EQ filters found in file</string>
+    <string name="profile_studio_flat">Studio Flat</string>
+    <string name="profile_warm_analog">Warm Analog</string>
+    <string name="profile_concert_hall">Concert Hall</string>
+    <string name="profile_slowed_reverb">Slowed + Reverb</string>
+    <string name="update_channel_name">App Updates</string>
+    <string name="update_channel_desc">Notifications for new Otium Audio releases and download progress</string>
+    <string name="update_notif_available_title">Update Available: %1$s</string>
+    <string name="update_notif_available_body">Tap to view release notes and download</string>
+    <string name="update_notif_downloading">Downloading Otium Audio %1$s…</string>
+    <string name="update_notif_ready_title">Otium Audio %1$s Ready</string>
+    <string name="update_notif_ready_body">Tap to install update</string>
+    <string name="update_skip_version">Skip</string>
+    <string name="update_install_now">Install</string>
 </resources>

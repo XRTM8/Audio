@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,9 +39,14 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import com.otium.audio.R
+import com.otium.audio.playback.EqualizerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -383,5 +390,76 @@ fun NowPlayingControls(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun QuickSoundProfilesRow(
+    playbackSpeed: Float,
+    equalizerState: EqualizerState,
+    activeAccent: Color,
+    haptic: HapticFeedback,
+    onStudioFlat: () -> Unit,
+    onWarmAnalog: () -> Unit,
+    onConcertHall: () -> Unit,
+    onSlowedReverb: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isSlowedReverbActive = playbackSpeed < 0.9f && equalizerState.reverbStrength > 0
+    val isWarmActive = equalizerState.isEnabled && equalizerState.bassBoostStrength >= 300 && !isSlowedReverbActive
+    val isHallActive = equalizerState.isEnabled && equalizerState.reverbStrength > 0 && playbackSpeed >= 0.95f
+    val isStudioFlatActive = !isSlowedReverbActive && !isWarmActive && !isHallActive
+
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = activeAccent.copy(alpha = 0.22f),
+        selectedLabelColor = TextPrimary,
+        containerColor = DarkSurfaceContainer.copy(alpha = 0.72f),
+        labelColor = TextSecondary
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilterChip(
+            selected = isStudioFlatActive,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onStudioFlat()
+            },
+            label = { Text(stringResource(R.string.profile_studio_flat), fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+            colors = chipColors
+        )
+        FilterChip(
+            selected = isWarmActive,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onWarmAnalog()
+            },
+            label = { Text(stringResource(R.string.profile_warm_analog), fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+            colors = chipColors
+        )
+        FilterChip(
+            selected = isHallActive,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onConcertHall()
+            },
+            label = { Text(stringResource(R.string.profile_concert_hall), fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+            colors = chipColors
+        )
+        FilterChip(
+            selected = isSlowedReverbActive,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSlowedReverb()
+            },
+            label = { Text(stringResource(R.string.profile_slowed_reverb), fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+            colors = chipColors
+        )
     }
 }

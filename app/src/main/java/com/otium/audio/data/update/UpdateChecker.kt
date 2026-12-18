@@ -20,12 +20,26 @@ data class UpdateInfo(
     val isDirectApk: Boolean = true
 )
 
+data class UpdateCheckOutcome(
+    val update: UpdateInfo?,
+    val etag: String? = null,
+    val notModified: Boolean = false
+)
+
 object UpdateChecker {
 
     private const val GITHUB_API_URL = "https://api.github.com/repos/XRTM8/Audio/releases/latest"
 
-    suspend fun checkLatestRelease(currentVersion: String): UpdateInfo? = withContext(Dispatchers.IO) {
-        if (!com.otium.audio.BuildConfig.ENABLE_SELF_UPDATE) return@withContext null
+    suspend fun checkLatestRelease(currentVersion: String): UpdateInfo? =
+        checkLatestReleaseWithEtag(currentVersion, cachedEtag = null).update
+
+    suspend fun checkLatestReleaseWithEtag(
+        currentVersion: String,
+        cachedEtag: String?
+    ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
+        if (!com.otium.audio.BuildConfig.ENABLE_SELF_UPDATE) {
+            return@withContext UpdateCheckOutcome(update = null)
+        }
         var connection: HttpURLConnection? = null
         try {
             val url = URL(GITHUB_API_URL)
@@ -35,23 +49,35 @@ object UpdateChecker {
                 readTimeout = 8_000
                 setRequestProperty("Accept", "application/vnd.github.v3+json")
                 setRequestProperty("User-Agent", "Otium-Audio-App")
+                if (!cachedEtag.isNullOrBlank()) {
+                    setRequestProperty("If-None-Match", cachedEtag)
+                }
             }
 
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return@withContext UpdateCheckOutcome(update = null, etag = cachedEtag, notModified = true)
+            }
+
+            if (code == HttpURLConnection.HTTP_OK) {
+                val responseEtag = connection.getHeaderField("ETag")
                 val reader = BufferedReader(InputStreamReader(connection.inputStream))
                 val response = reader.use { it.readText() }
                 val json = JSONObject(response)
 
                 val tagName = json.optString("tag_name", "").removePrefix("v").trim()
                 val htmlUrl = json.optString("html_url", "")
-                val body = json.optString("body", "")
+                val body = formatReleaseNotes(json.optString("body", ""))
 
-                // Find APK asset and optional SHA256SUMS.txt
-                val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+                // Find APK asset matching device ABIs in priority order, plus SHA256SUMS.txt
+                val supportedAbis = android.os.Build.SUPPORTED_ABIS.orEmpty()
+                var bestAbiRank = Int.MAX_VALUE
                 var downloadUrl = ""
                 var chosenAssetName = ""
                 var universalUrl = ""
                 var universalName = ""
+                var fallbackUrl = ""
+                var fallbackName = ""
                 var checksumsUrl = ""
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
@@ -68,18 +94,20 @@ object UpdateChecker {
                         if (!name.endsWith(".apk")) continue
                         if (name.contains("playstore", ignoreCase = true)) continue
 
+                        val matchedRank = supportedAbis.indexOfFirst { abi -> name.contains(abi, ignoreCase = true) }
                         when {
-                            abi.isNotEmpty() && name.contains(abi) -> {
+                            matchedRank >= 0 && matchedRank < bestAbiRank -> {
+                                bestAbiRank = matchedRank
                                 downloadUrl = assetUrl
                                 chosenAssetName = name
                             }
-                            name.contains("universal") -> {
+                            name.contains("universal", ignoreCase = true) -> {
                                 universalUrl = assetUrl
                                 universalName = name
                             }
-                            downloadUrl.isEmpty() -> {
-                                downloadUrl = assetUrl
-                                chosenAssetName = name
+                            fallbackUrl.isEmpty() -> {
+                                fallbackUrl = assetUrl
+                                fallbackName = name
                             }
                         }
                     }
@@ -87,6 +115,9 @@ object UpdateChecker {
                 if (downloadUrl.isEmpty() && universalUrl.isNotEmpty()) {
                     downloadUrl = universalUrl
                     chosenAssetName = universalName
+                } else if (downloadUrl.isEmpty() && fallbackUrl.isNotEmpty()) {
+                    downloadUrl = fallbackUrl
+                    chosenAssetName = fallbackName
                 }
 
                 val expectedSha256 = if (checksumsUrl.isNotEmpty() && chosenAssetName.isNotEmpty()) {
@@ -97,15 +128,19 @@ object UpdateChecker {
                     val hasDirectApk = downloadUrl.startsWith("https://") &&
                         downloadUrl.endsWith(".apk") &&
                         !expectedSha256.isNullOrBlank()
-                    return@withContext UpdateInfo(
-                        versionName = "v$tagName",
-                        releaseNotes = body.take(300),
-                        downloadUrl = if (hasDirectApk) downloadUrl else htmlUrl,
-                        releasePageUrl = htmlUrl,
-                        sha256 = expectedSha256,
-                        isDirectApk = hasDirectApk
+                    return@withContext UpdateCheckOutcome(
+                        update = UpdateInfo(
+                            versionName = "v$tagName",
+                            releaseNotes = body,
+                            downloadUrl = if (hasDirectApk) downloadUrl else htmlUrl,
+                            releasePageUrl = htmlUrl,
+                            sha256 = expectedSha256,
+                            isDirectApk = hasDirectApk
+                        ),
+                        etag = responseEtag
                     )
                 }
+                return@withContext UpdateCheckOutcome(update = null, etag = responseEtag)
             } else {
                 // Zero-rate-limit fallback via GitHub web redirect
                 val redirectConn = (URL("https://github.com/XRTM8/Audio/releases/latest").openConnection() as HttpURLConnection).apply {
@@ -120,13 +155,15 @@ object UpdateChecker {
                     val tagName = location.substringAfterLast("/tag/", "").trim()
                     if (tagName.isNotEmpty() && isNewerVersion(tagName, currentVersion)) {
                         val releaseUrl = "https://github.com/XRTM8/Audio/releases/tag/$tagName"
-                        return@withContext UpdateInfo(
-                            versionName = if (tagName.startsWith("v")) tagName else "v$tagName",
-                            releaseNotes = "",
-                            downloadUrl = releaseUrl,
-                            releasePageUrl = releaseUrl,
-                            sha256 = null,
-                            isDirectApk = false
+                        return@withContext UpdateCheckOutcome(
+                            update = UpdateInfo(
+                                versionName = if (tagName.startsWith("v")) tagName else "v$tagName",
+                                releaseNotes = "",
+                                downloadUrl = releaseUrl,
+                                releasePageUrl = releaseUrl,
+                                sha256 = null,
+                                isDirectApk = false
+                            )
                         )
                     }
                 } finally {
@@ -138,7 +175,16 @@ object UpdateChecker {
         } finally {
             runCatching { connection?.disconnect() }
         }
-        null
+        UpdateCheckOutcome(update = null)
+    }
+
+    private fun formatReleaseNotes(raw: String): String {
+        return raw
+            .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
+            .replace("**", "")
+            .replace("`", "")
+            .trim()
+            .take(800)
     }
 
     private fun fetchExpectedSha256(checksumsUrl: String, assetName: String): String? {
@@ -169,7 +215,7 @@ object UpdateChecker {
         }
     }
 
-    private fun isNewerVersion(remote: String, current: String): Boolean {
+    internal fun isNewerVersion(remote: String, current: String): Boolean {
         val cleanRemote = remote.removePrefix("v").trim().substringBefore('-')
         val cleanCurrent = current.removePrefix("v").trim().substringBefore('-')
         if (cleanRemote.isBlank() || cleanCurrent.isBlank()) return false

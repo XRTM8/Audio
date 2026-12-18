@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -680,7 +682,95 @@ fun HomeScreen(
                             }
                         }
 
-                        MasterSongListView(
+                        // Continue Listening / Recently Played Shelf (Campfire + Mochy-Music)
+                        val showContinueListening = uiState.selectedTab == LibraryTab.TRACKS &&
+                            !uiState.isSearching &&
+                            !uiState.isSelectionMode &&
+                            uiState.selectedAlbum == null &&
+                            uiState.selectedArtist == null &&
+                            uiState.selectedFolder == null &&
+                            uiState.selectedPlaylist == null &&
+                            uiState.history.isNotEmpty()
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (showContinueListening) {
+                                val recentList = remember(uiState.history) { uiState.history.take(10) }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 6.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.tab_recent),
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        ),
+                                        color = TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(recentList, key = { "recent_${it.id}" }) { recentSong ->
+                                            val isCurrent = uiState.playbackState.currentSong?.id == recentSong.id
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(96.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { onSongSelected(recentSong, recentList) }
+                                                    .padding(4.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(88.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(DarkSurfaceVariant)
+                                                        .border(
+                                                            width = if (isCurrent) 1.5.dp else 0.6.dp,
+                                                            color = if (isCurrent) AccentGold else DarkCardBorder,
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(LocalContext.current)
+                                                            .data(recentSong.albumArtUri)
+                                                            .size(180, 180)
+                                                            .crossfade(false)
+                                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                                            .build(),
+                                                        contentDescription = recentSong.displayTitle,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(5.dp))
+                                                Text(
+                                                    text = recentSong.displayTitle,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 11.5.sp
+                                                    ),
+                                                    color = if (isCurrent) AccentGold else TextPrimary,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.basicMarquee()
+                                                )
+                                                Text(
+                                                    text = recentSong.artist,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            MasterSongListView(
                             songs = displayedSongs,
                             currentSong = uiState.playbackState.currentSong,
                             isPlaying = uiState.playbackState.isPlaying,
@@ -708,13 +798,14 @@ fun HomeScreen(
                                 (uiState.selectedTab == LibraryTab.TRACKS || uiState.selectedTab == LibraryTab.FAVORITES) &&
                                 (uiState.sortOrder == SortOrder.TITLE_ASC || uiState.sortOrder == SortOrder.ARTIST_ASC)
                         )
+                        }
                     }
                 }
 
                 // ── Floating MiniPlayer + ZOETX-Style FloatingNavBar ───────────
                 val currentSong = uiState.playbackState.currentSong
                 AnimatedVisibility(
-                    visible = currentSong != null,
+                    visible = currentSong != null && !uiState.isNowPlayingExpanded,
                     enter = slideInVertically(
                         initialOffsetY = { it },
                         animationSpec = spring(
@@ -731,17 +822,21 @@ fun HomeScreen(
                     ) + fadeOut(tween(140))
                 ) {
                     if (currentSong != null) {
-                        MiniPlayer(
-                            currentSong = currentSong,
-                            isPlaying = uiState.playbackState.isPlaying,
-                            positionFlow = positionFlow,
-                            durationMs = uiState.playbackState.durationMs,
-                            onPlayPauseClick = onPlayPause,
-                            onSkipNextClick = onSkipNext,
-                            onSkipPreviousClick = onSkipPrevious,
-                            onPlayerClick = onOpenNowPlaying,
-                            onSeekTo = onSeekTo
-                        )
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.otium.audio.ui.theme.LocalAnimatedVisibilityScope provides this
+                        ) {
+                            MiniPlayer(
+                                currentSong = currentSong,
+                                isPlaying = uiState.playbackState.isPlaying,
+                                positionFlow = positionFlow,
+                                durationMs = uiState.playbackState.durationMs,
+                                onPlayPauseClick = onPlayPause,
+                                onSkipNextClick = onSkipNext,
+                                onSkipPreviousClick = onSkipPrevious,
+                                onPlayerClick = onOpenNowPlaying,
+                                onSeekTo = onSeekTo
+                            )
+                        }
                     }
                 }
 

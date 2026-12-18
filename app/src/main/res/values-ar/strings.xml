@@ -292,4 +292,26 @@
     <string name="settings_battery_allow_sub">اضغط لإلغاء قيود البطارية ومنع انقطاع الصوت</string>
     <string name="settings_github_title">Otium Audio على GitHub</string>
     <string name="settings_github_sub">المستودع الرسمي وسجل التحديثات</string>
+    <string name="settings_section_visual_studios">استوديو المظهر</string>
+    <string name="settings_squiggly_scrubber">شريط التقدم المتموج</string>
+    <string name="settings_squiggly_scrubber_sub">موجة متحركة نابضة أثناء التشغيل</string>
+    <string name="settings_adaptive_theme">ثيم الغلاف التكيفي</string>
+    <string name="settings_adaptive_theme_sub">تلوين عناصر التطبيق ديناميكياً من غلاف الألبوم الحالي</string>
+    <string name="lyrics_share_quote">مشاركة البطاقة</string>
+    <string name="eq_import_autoeq">استيراد AutoEq (.txt)</string>
+    <string name="eq_autoeq_applied">تم تطبيق ملف معايرة AutoEq</string>
+    <string name="eq_autoeq_invalid">لم يتم العثور على مرشحات صالحة في الملف</string>
+    <string name="profile_studio_flat">استوديو نقي</string>
+    <string name="profile_warm_analog">دفء تماثلي</string>
+    <string name="profile_concert_hall">قاعة حفلات</string>
+    <string name="profile_slowed_reverb">بطيء + صدى</string>
+    <string name="update_channel_name">تحديثات التطبيق</string>
+    <string name="update_channel_desc">إشعارات توفر إصدارات Otium Audio الجديدة وتقدم التحميل</string>
+    <string name="update_notif_available_title">تحديث جديد متاح: %1$s</string>
+    <string name="update_notif_available_body">اضغط لعرض التغييرات والتحميل</string>
+    <string name="update_notif_downloading">جاري تحميل Otium Audio %1$s…</string>
+    <string name="update_notif_ready_title">تحديث Otium Audio %1$s جاهز</string>
+    <string name="update_notif_ready_body">اضغط لتثبيت التحديث</string>
+    <string name="update_skip_version">تخطي</string>
+    <string name="update_install_now">تثبيت</string>
 </resources>

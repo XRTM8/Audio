@@ -97,6 +97,7 @@ class MusicController(
                         addListener(PlayerListener())
                         syncState()
                     }
+                    reconnectAttempts = 0
                     _playbackState.update { it.copy(isConnected = true) }
                 } catch (e: Throwable) {
                     _playbackState.update { it.copy(isConnected = false) }

@@ -1,9 +1,14 @@
 package com.otium.audio.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +33,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -42,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otium.audio.ui.theme.DarkCardBorder
 import com.otium.audio.ui.theme.DarkSurface
+import com.otium.audio.ui.theme.LocalOtiumColors
+import com.otium.audio.ui.theme.OtiumMotion
 import com.otium.audio.ui.theme.TextSecondary
 
 enum class OtiumSection { TRACKS, LIBRARY, STUDIO }
@@ -114,12 +124,41 @@ private fun NavPillItem(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else if (selected) 1.02f else 1.0f,
+        animationSpec = OtiumMotion.SnappySpring,
+        label = "nav_pill_scale"
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(220),
+        label = "nav_pill_bg"
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else TextSecondary,
+        animationSpec = tween(220),
+        label = "nav_pill_tint"
+    )
+    val glassSheen = LocalOtiumColors.current.glassSheen
+
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+        color = pillBg,
         shape = RoundedCornerShape(14.dp),
+        border = if (selected) BorderStroke(0.6.dp, glassSheen) else null,
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Row(
             modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
@@ -136,7 +175,7 @@ private fun NavPillItem(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else TextSecondary,
+                    tint = contentTint,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -147,7 +186,7 @@ private fun NavPillItem(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 12.5.sp
                 ),
-                color = if (selected) MaterialTheme.colorScheme.primary else TextSecondary,
+                color = contentTint,
                 maxLines = 1
             )
         }

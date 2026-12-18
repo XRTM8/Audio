@@ -88,6 +88,36 @@ class PlaybackPersistence(private val context: Context) {
 
     fun isDarkMode(): Boolean = prefs.getBoolean(KEY_DARK_MODE, true)
 
+    fun saveSquigglyScrubber(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SQUIGGLY_SCRUBBER, enabled).apply()
+    }
+
+    fun isSquigglyScrubberEnabled(): Boolean = prefs.getBoolean(KEY_SQUIGGLY_SCRUBBER, true)
+
+    fun saveAdaptiveTheme(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ADAPTIVE_THEME, enabled).apply()
+    }
+
+    fun isAdaptiveThemeEnabled(): Boolean = prefs.getBoolean(KEY_ADAPTIVE_THEME, true)
+
+    fun saveUpdateEtag(etag: String?) {
+        prefs.edit().putString(KEY_UPDATE_ETAG, etag).apply()
+    }
+
+    fun getUpdateEtag(): String? = prefs.getString(KEY_UPDATE_ETAG, null)
+
+    fun saveLastUpdateCheckMs(timeMs: Long) {
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, timeMs).apply()
+    }
+
+    fun getLastUpdateCheckMs(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+
+    fun saveSkippedUpdateVersion(version: String?) {
+        prefs.edit().putString(KEY_SKIPPED_UPDATE_VERSION, version).apply()
+    }
+
+    fun getSkippedUpdateVersion(): String? = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null)
+
     fun clearQueue() {
         prefs.edit().remove(KEY_IDS).remove(KEY_INDEX).remove(KEY_POSITION).apply()
     }
@@ -117,5 +147,10 @@ class PlaybackPersistence(private val context: Context) {
         const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
         const val KEY_RESUME_HEADSET = "resume_on_headset"
         const val KEY_DARK_MODE = "dark_mode"
+        const val KEY_SQUIGGLY_SCRUBBER = "squiggly_scrubber"
+        const val KEY_ADAPTIVE_THEME = "adaptive_cover_theme"
+        const val KEY_UPDATE_ETAG = "update_etag"
+        const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+        const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
     }
 }

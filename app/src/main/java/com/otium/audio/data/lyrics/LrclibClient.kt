@@ -123,10 +123,12 @@ object LrclibClient {
 
                 if (synced.isNotEmpty()) {
                     cacheFile.writeText(synced)
+                    trimLyricsCache(cacheDir)
                     val parsed = LrcParser.parse(synced)
                     if (parsed.lines.isNotEmpty()) return@withContext parsed
                 } else if (plain.isNotEmpty()) {
                     plainCacheFile.writeText(plain)
+                    trimLyricsCache(cacheDir)
                     val lines = plain.lines().filter { it.isNotBlank() }.map { LyricLine(0L, it.trim()) }
                     if (lines.isNotEmpty()) return@withContext TrackLyrics(lines = lines, isSynced = false)
                 }
@@ -155,5 +157,17 @@ object LrclibClient {
         return raw
             .replace(Regex("(?i)\\s+(feat\\.?|ft\\.?|featuring).*"), "")
             .trim()
+    }
+
+    private fun trimLyricsCache(cacheDir: File, maxFiles: Int = 200) {
+        runCatching {
+            val files = cacheDir.listFiles() ?: return
+            if (files.size <= maxFiles) return
+            files.sortBy { it.lastModified() }
+            val toDelete = files.size - maxFiles
+            for (i in 0 until toDelete) {
+                files[i].delete()
+            }
+        }
     }
 }

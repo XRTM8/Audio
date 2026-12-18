@@ -54,10 +54,24 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun OtiumAudioTheme(
     darkTheme: Boolean = true,
+    adaptiveAccent: Color? = null,
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) DarkOtiumColors else LightOtiumColors
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val baseColors = if (darkTheme) DarkOtiumColors else LightOtiumColors
+    val colors = if (adaptiveAccent != null && adaptiveAccent != Color.White && adaptiveAccent != Color.Black) {
+        baseColors.copy(
+            accentGold = adaptiveAccent,
+            accentCyan = adaptiveAccent
+        )
+    } else {
+        baseColors
+    }
+    val baseScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (adaptiveAccent != null && adaptiveAccent != Color.White && adaptiveAccent != Color.Black) {
+        baseScheme.copy(primary = adaptiveAccent, secondary = adaptiveAccent)
+    } else {
+        baseScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
