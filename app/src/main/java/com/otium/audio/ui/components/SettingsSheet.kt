@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
@@ -94,6 +97,7 @@ import com.otium.audio.ui.theme.LocalOtiumColors
 import com.otium.audio.ui.theme.SuccessGreen
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
+import com.otium.audio.ui.theme.horizontalFadingEdge
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,8 +197,8 @@ fun SettingsSheet(
     ) {
         val isDark = LocalOtiumColors.current.isDark
         val studioSwitchColors = SwitchDefaults.colors(
-            checkedThumbColor = if (isDark) Color.Black else Color.White,
-            checkedTrackColor = if (isDark) Color.White else Color(0xFF0F1115),
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
             uncheckedThumbColor = if (isDark) Color(0xFF8E8E93) else Color.White,
             uncheckedTrackColor = if (isDark) Color(0xFF222222) else Color(0xFFD6DBE4),
             uncheckedBorderColor = if (isDark) Color.Transparent else Color(0xFFCDD3DE)
@@ -610,7 +614,86 @@ fun SettingsSheet(
             val isAdaptiveThemeEnabled by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .isAdaptiveTheme(context)
                 .collectAsState()
+            val activeThemePreset by com.otium.audio.ui.theme.VisualStudiosPreferences
+                .themePreset(context)
+                .collectAsState()
             SettingsGroupCard {
+                Text(
+                    text = stringResource(R.string.theme_palette_title),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalFadingEdge(18.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val presetNames = mapOf(
+                        com.otium.audio.ui.theme.OtiumThemePreset.OLED_STUDIO to stringResource(R.string.theme_oled_studio),
+                        com.otium.audio.ui.theme.OtiumThemePreset.MIDNIGHT_SAPPHIRE to stringResource(R.string.theme_midnight_sapphire),
+                        com.otium.audio.ui.theme.OtiumThemePreset.CRIMSON_VELVET to stringResource(R.string.theme_crimson_velvet),
+                        com.otium.audio.ui.theme.OtiumThemePreset.EMERALD_FOREST to stringResource(R.string.theme_emerald_forest),
+                        com.otium.audio.ui.theme.OtiumThemePreset.AMBER_CAMPFIRE to stringResource(R.string.theme_amber_campfire),
+                        com.otium.audio.ui.theme.OtiumThemePreset.ROSE_QUARTZ to stringResource(R.string.theme_rose_quartz),
+                        com.otium.audio.ui.theme.OtiumThemePreset.MATERIAL_YOU to stringResource(R.string.theme_material_you)
+                    )
+                    com.otium.audio.ui.theme.OtiumThemePreset.entries.forEach { preset ->
+                        val isSelected = activeThemePreset == preset
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    com.otium.audio.ui.theme.VisualStudiosPreferences.setThemePreset(context, preset)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(preset.previewSurface)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) preset.previewAccent else DarkCardBorder,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.previewAccent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = if (preset == com.otium.audio.ui.theme.OtiumThemePreset.ROSE_QUARTZ) Color.White else Color.Black,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = presetNames[preset] ?: preset.name,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 10.5.sp
+                                ),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                SettingsCardDivider()
                 SettingsSwitchRow(
                     title = stringResource(R.string.settings_squiggly_scrubber),
                     subtitle = stringResource(R.string.settings_squiggly_scrubber_sub),

@@ -99,6 +99,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val activeThemePreset by com.otium.audio.ui.theme.VisualStudiosPreferences
+                .themePreset(this@MainActivity)
+                .collectAsState()
             val isAdaptiveTheme by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .isAdaptiveTheme(this@MainActivity)
                 .collectAsState()
@@ -108,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 targetValue = if (isAdaptiveTheme && activeArtUri != android.net.Uri.EMPTY) {
                     trackColors.vibrant
                 } else {
-                    if (uiState.isDarkMode) androidx.compose.ui.graphics.Color.White else com.otium.audio.ui.theme.BurgundyDeep
+                    activeThemePreset.previewAccent
                 },
                 animationSpec = tween(550),
                 label = "global_adaptive_accent"
@@ -116,6 +119,7 @@ class MainActivity : ComponentActivity() {
 
             OtiumAudioTheme(
                 darkTheme = uiState.isDarkMode,
+                themePreset = activeThemePreset,
                 adaptiveAccent = if (isAdaptiveTheme && activeArtUri != android.net.Uri.EMPTY) animatedAdaptiveAccent else null
             ) {
                 Surface(
@@ -134,6 +138,9 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) {
                         if (hasRequiredAudioPermission(this@MainActivity)) {
                             viewModel.onPermissionGranted()
+                        }
+                        if (intent?.getBooleanExtra(com.otium.audio.ui.widget.OtiumAppWidgetProvider.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+                            viewModel.setNowPlayingExpanded(true)
                         }
                         kotlinx.coroutines.delay(2500L)
                         com.otium.audio.data.update.UpdateManager.checkForUpdates(this@MainActivity, force = false)

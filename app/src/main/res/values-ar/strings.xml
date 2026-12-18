@@ -314,4 +314,12 @@
     <string name="update_notif_ready_body">اضغط لتثبيت التحديث</string>
     <string name="update_skip_version">تخطي</string>
     <string name="update_install_now">تثبيت</string>
+    <string name="theme_palette_title">ثيم الألوان</string>
+    <string name="theme_oled_studio">OLED</string>
+    <string name="theme_midnight_sapphire">ياقوت أزرق</string>
+    <string name="theme_crimson_velvet">مخملي قرمزي</string>
+    <string name="theme_emerald_forest">زمردي</string>
+    <string name="theme_amber_campfire">كهرماني</string>
+    <string name="theme_rose_quartz">وردي ناعم</string>
+    <string name="theme_material_you">النظام</string>
 </resources>

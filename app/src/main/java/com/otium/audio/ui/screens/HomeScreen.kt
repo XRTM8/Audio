@@ -1,5 +1,6 @@
 package com.otium.audio.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -7,9 +8,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -618,28 +621,48 @@ fun HomeScreen(
                     }
                 }
 
-                // ── Unified 120 FPS Master Track List ───────────────────────
+                // ── Unified 120 FPS Master Track List with Smooth Tab Transitions ──
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    if (uiState.selectedTab == LibraryTab.ARTISTS && uiState.selectedArtist == null && !uiState.isSearching) {
+                    val contentKey = Triple(
+                        uiState.selectedTab,
+                        Triple(
+                            uiState.selectedArtist != null,
+                            uiState.selectedAlbum != null,
+                            uiState.selectedFolder != null
+                        ),
+                        Pair(uiState.selectedPlaylist != null, uiState.isSearching)
+                    )
+                    AnimatedContent(
+                        targetState = contentKey,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180))) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        label = "home_tab_transition"
+                    ) { targetKey ->
+                    val targetTab = targetKey.first
+                    val (hasArtist, hasAlbum, hasFolder) = targetKey.second
+                    val (hasPlaylist, isSearchingTarget) = targetKey.third
+                    if (targetTab == LibraryTab.ARTISTS && !hasArtist && !isSearchingTarget) {
                         ArtistListView(
                             artists = uiState.artists,
                             onArtistClick = onArtistSelected
                         )
-                    } else if (uiState.selectedTab == LibraryTab.ALBUMS && uiState.selectedAlbum == null && !uiState.isSearching) {
+                    } else if (targetTab == LibraryTab.ALBUMS && !hasAlbum && !isSearchingTarget) {
                         AlbumListView(
                             albums = uiState.albums,
                             onAlbumClick = onAlbumSelected
                         )
-                    } else if (uiState.selectedTab == LibraryTab.FOLDERS && uiState.selectedFolder == null && !uiState.isSearching) {
+                    } else if (targetTab == LibraryTab.FOLDERS && !hasFolder && !isSearchingTarget) {
                         FolderListView(
                             folders = uiState.folders,
                             onFolderClick = onFolderSelected
                         )
-                    } else if (uiState.selectedTab == LibraryTab.PLAYLISTS && uiState.selectedPlaylist == null && !uiState.isSearching) {
+                    } else if (targetTab == LibraryTab.PLAYLISTS && !hasPlaylist && !isSearchingTarget) {
                         PlaylistsView(
                             playlists = uiState.playlists,
                             weeklyRotationCount = uiState.weeklyRotation.size,
@@ -682,7 +705,7 @@ fun HomeScreen(
                             }
                         }
 
-                        // Continue Listening / Recently Played Shelf (Campfire + Mochy-Music)
+                        // Continue Listening / Recently Played Shelf (scrolled inside MasterSongListView)
                         val showContinueListening = uiState.selectedTab == LibraryTab.TRACKS &&
                             !uiState.isSearching &&
                             !uiState.isSelectionMode &&
@@ -691,86 +714,11 @@ fun HomeScreen(
                             uiState.selectedFolder == null &&
                             uiState.selectedPlaylist == null &&
                             uiState.history.isNotEmpty()
+                        val recentList = remember(showContinueListening, uiState.history) {
+                            if (showContinueListening) uiState.history.take(10) else emptyList()
+                        }
 
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (showContinueListening) {
-                                val recentList = remember(uiState.history) { uiState.history.take(10) }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp, bottom = 6.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.tab_recent),
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        ),
-                                        color = TextPrimary,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                    )
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        items(recentList, key = { "recent_${it.id}" }) { recentSong ->
-                                            val isCurrent = uiState.playbackState.currentSong?.id == recentSong.id
-                                            Column(
-                                                modifier = Modifier
-                                                    .width(96.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .clickable { onSongSelected(recentSong, recentList) }
-                                                    .padding(4.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(88.dp)
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(DarkSurfaceVariant)
-                                                        .border(
-                                                            width = if (isCurrent) 1.5.dp else 0.6.dp,
-                                                            color = if (isCurrent) AccentGold else DarkCardBorder,
-                                                            shape = RoundedCornerShape(12.dp)
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    AsyncImage(
-                                                        model = ImageRequest.Builder(LocalContext.current)
-                                                            .data(recentSong.albumArtUri)
-                                                            .size(180, 180)
-                                                            .crossfade(false)
-                                                            .memoryCachePolicy(CachePolicy.ENABLED)
-                                                            .build(),
-                                                        contentDescription = recentSong.displayTitle,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.height(5.dp))
-                                                Text(
-                                                    text = recentSong.displayTitle,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 11.5.sp
-                                                    ),
-                                                    color = if (isCurrent) AccentGold else TextPrimary,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.basicMarquee()
-                                                )
-                                                Text(
-                                                    text = recentSong.artist,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                    color = TextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            MasterSongListView(
+                        MasterSongListView(
                             songs = displayedSongs,
                             currentSong = uiState.playbackState.currentSong,
                             isPlaying = uiState.playbackState.isPlaying,
@@ -796,9 +744,11 @@ fun HomeScreen(
                                 uiState.selectedArtist == null &&
                                 uiState.selectedAlbum == null &&
                                 (uiState.selectedTab == LibraryTab.TRACKS || uiState.selectedTab == LibraryTab.FAVORITES) &&
-                                (uiState.sortOrder == SortOrder.TITLE_ASC || uiState.sortOrder == SortOrder.ARTIST_ASC)
+                                (uiState.sortOrder == SortOrder.TITLE_ASC || uiState.sortOrder == SortOrder.ARTIST_ASC),
+                            recentSongs = recentList,
+                            onRecentSongClick = onSongSelected
                         )
-                        }
+                    }
                     }
                 }
 

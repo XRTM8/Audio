@@ -107,6 +107,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -306,7 +307,8 @@ fun NowPlayingScreen(
 
     // A slow halo behind the cover. It deepens while playing and settles when paused,
     // which is the whole animation budget: one float, one curve, no loops of effects.
-    val haloState = if (isPlaying) {
+    val reduceMotion = com.otium.audio.ui.theme.rememberReduceMotionEnabled()
+    val haloState = if (isPlaying && !reduceMotion) {
         val haloTransition = rememberInfiniteTransition(label = "halo")
         haloTransition.animateFloat(
             initialValue = 0.10f,
@@ -343,8 +345,8 @@ fun NowPlayingScreen(
     val isVinylMode     = deckStyle == PlayerDeckStyle.VINYL
 
     val vinylRotation = remember { Animatable(0f) }
-    LaunchedEffect(isVinylMode, isPlaying) {
-        if (isVinylMode && isPlaying) {
+    LaunchedEffect(isVinylMode, isPlaying, reduceMotion) {
+        if (isVinylMode && isPlaying && !reduceMotion) {
             while (true) {
                 val target = vinylRotation.value + 360f
                 vinylRotation.animateTo(
@@ -522,17 +524,41 @@ fun NowPlayingScreen(
             )
             .background(AmbientBackdrop)
     ) {
-            // Ambient Aura Glow behind artwork (dual-tone Opentune/Campfire atmosphere)
+            // Live Blurred Artwork Backdrop (Opentune / Apple Music atmospheric depth)
+            if (song.albumArtUri != android.net.Uri.EMPTY) {
+                val backdropReq = remember(song.albumArtUri) {
+                    ImageRequest.Builder(context)
+                        .data(song.albumArtUri)
+                        .size(160, 160)
+                        .crossfade(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
+                AsyncImage(
+                    model = backdropReq,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                Modifier.blur(64.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .graphicsLayer { alpha = 0.42f }
+                )
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(460.dp)
+                    .fillMaxSize()
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                animatedDominant.copy(alpha = 0.40f),
-                                animatedVibrant.copy(alpha = 0.14f),
-                                DarkSurface.copy(alpha = 0f)
+                                animatedDominant.copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.58f),
+                                Color.Black.copy(alpha = 0.86f)
                             )
                         )
                     )
@@ -564,6 +590,13 @@ fun NowPlayingScreen(
                     onToggleFavorite = onToggleFavorite,
                     onOpenEqualizer = { showEqualizer = true },
                     onOpenMore = { showMoreSheet = true },
+                    onCycleDeckStyle = {
+                        deckStyle = when (deckStyle) {
+                            PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
+                            PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
+                            PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
+                        }
+                    },
                     haptic = haptic
                 )
 
@@ -669,8 +702,8 @@ fun NowPlayingScreen(
 
                                         val artShape = when (deckStyle) {
                                             PlayerDeckStyle.VINYL -> CircleShape
-                                            PlayerDeckStyle.POSTER -> RoundedCornerShape(14.dp)
-                                            PlayerDeckStyle.CARD -> RoundedCornerShape(20.dp)
+                                            PlayerDeckStyle.POSTER -> RoundedCornerShape(22.dp)
+                                            PlayerDeckStyle.CARD -> RoundedCornerShape(22.dp)
                                         }
                                         val isCurrentPage = page == pagerState.currentPage
                                         Box(
@@ -681,7 +714,7 @@ fun NowPlayingScreen(
                                                 )
                                                 .then(
                                                     if (deckStyle == PlayerDeckStyle.POSTER) {
-                                                        Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f)
+                                                        Modifier.fillMaxWidth().fillMaxHeight(0.96f)
                                                     } else {
                                                         Modifier.size(squareSize)
                                                     }
@@ -694,11 +727,11 @@ fun NowPlayingScreen(
                                                 .shadow(
                                                     elevation = if (page == pagerState.currentPage) artShadowElevation else 6.dp,
                                                     shape = artShape,
-                                                    ambientColor = Color.Black.copy(alpha = 0.45f),
-                                                    spotColor = Color.Black.copy(alpha = 0.35f)
+                                                    ambientColor = animatedVibrant.copy(alpha = 0.35f),
+                                                    spotColor = Color.Black.copy(alpha = 0.45f)
                                                 )
                                                 .clip(artShape)
-                                                .background(DarkSurfaceVariant)
+                                                .background(if (isVinylMode) Color(0xFF0D0D11) else DarkSurfaceVariant)
                                                 .combinedClickable(
                                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                                     indication = null,
@@ -714,107 +747,114 @@ fun NowPlayingScreen(
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            AudiophileVinylCover()
-
-                                            AsyncImage(
-                                                model = pageCoverRequest,
-                                                contentDescription = pageSong.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .matchParentSize()
-                                                    .then(
-                                                        if (isVinylMode) Modifier.padding(14.dp).clip(CircleShape)
-                                                        else Modifier
-                                                    )
-                                            )
-
-                                            if (deckStyle == PlayerDeckStyle.POSTER) {
-                                                // Cinema vignette + subtle format badge for Poster Mode
+                                            if (isVinylMode) {
+                                                // True grooved vinyl platter with centered 56% record label
                                                 Box(
                                                     modifier = Modifier
                                                         .matchParentSize()
                                                         .background(
-                                                            Brush.verticalGradient(
+                                                            Brush.radialGradient(
                                                                 colors = listOf(
-                                                                    Color.Transparent,
-                                                                    Color.Transparent,
-                                                                    Color.Black.copy(alpha = 0.55f)
+                                                                    Color(0xFF1A1A20),
+                                                                    Color(0xFF0A0A0D),
+                                                                    Color(0xFF16161B),
+                                                                    Color(0xFF08080A)
                                                                 )
                                                             )
                                                         )
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .padding(12.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(Color.Black.copy(alpha = 0.55f))
-                                                        .border(0.6.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = pageSong.audioFormatBadge,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                        letterSpacing = 0.8.sp
-                                                    )
-                                                }
-                                            }
-
-                                            if (isVinylMode) {
-                                                // Vinyl center spindle & subtle outer groove ring
-                                                Box(
-                                                    modifier = Modifier
-                                                        .matchParentSize()
                                                         .border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                                 )
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(28.dp)
+                                                        .size(squareSize * 0.78f)
+                                                        .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(squareSize * 0.56f)
                                                         .clip(CircleShape)
-                                                        .background(AmbientBackdrop)
-                                                        .border(1.5.dp, animatedVibrant.copy(alpha = 0.6f), CircleShape)
+                                                        .border(1.5.dp, animatedVibrant.copy(alpha = 0.45f), CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    AsyncImage(
+                                                        model = pageCoverRequest,
+                                                        contentDescription = pageSong.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.matchParentSize()
+                                                    )
+                                                }
+                                                // Sleek tiny metallic center spindle
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(12.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF141418))
+                                                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                                                )
+                                            } else {
+                                                AudiophileVinylCover()
+
+                                                AsyncImage(
+                                                    model = pageCoverRequest,
+                                                    contentDescription = pageSong.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.matchParentSize()
+                                                )
+
+                                                if (deckStyle == PlayerDeckStyle.POSTER) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .matchParentSize()
+                                                            .background(
+                                                                Brush.verticalGradient(
+                                                                    colors = listOf(
+                                                                        Color.Transparent,
+                                                                        Color.Transparent,
+                                                                        Color.Black.copy(alpha = 0.32f)
+                                                                    )
+                                                                )
+                                                            )
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Animated Turntable Tonearm in VINYL mode
+                                        if (isVinylMode && isCurrentPage) {
+                                            val tonearmAngle by animateFloatAsState(
+                                                targetValue = if (isPlaying) 4f else -22f,
+                                                animationSpec = com.otium.audio.ui.theme.OtiumMotion.ArtworkSpring,
+                                                label = "tonearm_angle"
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 6.dp, end = 12.dp)
+                                                    .graphicsLayer {
+                                                        rotationZ = tonearmAngle
+                                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.1f)
+                                                    },
+                                                contentAlignment = Alignment.TopCenter
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF26262E))
+                                                        .border(1.2.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(top = 12.dp)
+                                                        .size(width = 3.5.dp, height = 74.dp)
+                                                        .clip(RoundedCornerShape(2.dp))
+                                                        .background(Color.White.copy(alpha = 0.72f))
                                                 )
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // Subtle clickable Deck Style indicator pill
-                    if (!showLyrics) {
-                        val deckLabel = when (deckStyle) {
-                            PlayerDeckStyle.CARD -> "CARD"
-                            PlayerDeckStyle.VINYL -> "VINYL"
-                            PlayerDeckStyle.POSTER -> "POSTER"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 36.dp, top = 12.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = 0.42f))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    deckStyle = when (deckStyle) {
-                                        PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
-                                        PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
-                                        PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = deckLabel,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
                         }
                     }
                 }

@@ -99,6 +99,7 @@ class PlaybackService : MediaSessionService() {
         const val COMMAND_SET_SKIP_SILENCE = "com.otium.audio.SET_SKIP_SILENCE"
         const val EXTRA_SKIP_SILENCE = "extra_skip_silence"
         const val COMMAND_REBUILD_PLAYER = "com.otium.audio.REBUILD_PLAYER"
+        const val COMMAND_TOGGLE_SHUFFLE = "com.otium.audio.TOGGLE_SHUFFLE"
     }
 
     @OptIn(UnstableApi::class)
@@ -199,9 +200,11 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun initializeMediaSession() {
         val activityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(com.otium.audio.ui.widget.OtiumAppWidgetProvider.EXTRA_OPEN_NOW_PLAYING, true)
         }
         val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -215,9 +218,16 @@ class PlaybackService : MediaSessionService() {
             pendingIntentFlags
         )
 
+        val shuffleButton = androidx.media3.session.CommandButton.Builder()
+            .setDisplayName(getString(R.string.shuffle))
+            .setIconResId(R.drawable.ic_otium_notif)
+            .setSessionCommand(SessionCommand(COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .build()
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(CustomMediaSessionCallback())
+            .setCustomLayout(listOf(shuffleButton))
             .build()
     }
 
@@ -229,7 +239,9 @@ class PlaybackService : MediaSessionService() {
             .setChannelId(NOTIFICATION_CHANNEL_ID)
             .setChannelName(R.string.playback_notification_channel_name)
             .setNotificationId(NOTIFICATION_ID)
-            .build()
+            .build().apply {
+                setSmallIcon(R.drawable.ic_otium_notif)
+            }
 
         setMediaNotificationProvider(notificationProvider)
     }
@@ -275,7 +287,7 @@ class PlaybackService : MediaSessionService() {
             runCatching {
                 createNotificationChannel()
                 val notification = androidx.core.app.NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(R.drawable.ic_otium_notif)
                     .setContentTitle(getString(R.string.app_name))
                     .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
                     .setSilent(true)
@@ -349,7 +361,16 @@ class PlaybackService : MediaSessionService() {
                 dateAdded = 0L
             )
         }
-        com.otium.audio.ui.widget.OtiumAppWidgetProvider.updateWidget(this, song, player.isPlaying)
+        val duration = player.duration.coerceAtLeast(0L)
+        val progressPercent = if (duration > 0L) {
+            ((player.currentPosition.coerceAtLeast(0L) * 100L) / duration).toInt().coerceIn(0, 100)
+        } else 0
+        com.otium.audio.ui.widget.OtiumAppWidgetProvider.updateWidget(
+            context = this,
+            song = song,
+            isPlaying = player.isPlaying,
+            progressPercent = progressPercent
+        )
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -601,6 +622,7 @@ class PlaybackService : MediaSessionService() {
             val sessionCommands = connectionResult.availableSessionCommands.buildUpon()
                 .add(SessionCommand(COMMAND_SET_SKIP_SILENCE, Bundle.EMPTY))
                 .add(SessionCommand(COMMAND_REBUILD_PLAYER, Bundle.EMPTY))
+                .add(SessionCommand(COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -613,6 +635,10 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == COMMAND_TOGGLE_SHUFFLE) {
+                player.shuffleModeEnabled = !player.shuffleModeEnabled
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             if (controller.packageName != packageName) {
                 return Futures.immediateFuture(
                     SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED)

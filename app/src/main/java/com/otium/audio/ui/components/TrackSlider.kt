@@ -299,11 +299,12 @@ fun TrackSlider(
                 }
 
                 val isDark = LocalOtiumColors.current.isDark
-                val playedBarColor = activeColor ?: if (isDark) Color.White else Color(0xFF101217)
+                val playedBarColor = activeColor ?: MaterialTheme.colorScheme.primary
                 val unplayedBarColor = if (isDark) Color(0x38FFFFFF) else Color(0x30101217)
 
                 if (useSquiggly) {
-                    val wavePhase = if (isPlaying && !isDragging) {
+                    val reduceMotion = com.otium.audio.ui.theme.rememberReduceMotionEnabled()
+                    val wavePhase = if (isPlaying && !isDragging && !reduceMotion) {
                         val waveTransition = rememberInfiniteTransition(label = "squiggly_wave")
                         waveTransition.animateFloat(
                             initialValue = 0f,

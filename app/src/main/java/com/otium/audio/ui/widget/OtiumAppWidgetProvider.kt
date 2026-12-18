@@ -8,9 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.util.Size
+import android.view.View
 import android.widget.RemoteViews
 import com.otium.audio.R
 import com.otium.audio.data.model.Song
@@ -28,11 +34,14 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
         const val ACTION_PLAY_PAUSE = "com.otium.audio.ACTION_PLAY_PAUSE"
         const val ACTION_SKIP_NEXT = "com.otium.audio.ACTION_SKIP_NEXT"
         const val ACTION_SKIP_PREVIOUS = "com.otium.audio.ACTION_SKIP_PREVIOUS"
+        const val EXTRA_OPEN_NOW_PLAYING = "com.otium.audio.EXTRA_OPEN_NOW_PLAYING"
 
         private const val PREFS_NAME = "otium_widget_state"
         private const val KEY_TITLE = "title"
         private const val KEY_ARTIST = "artist"
         private const val KEY_ART_URI = "art_uri"
+        private const val KEY_FORMAT = "format_badge"
+        private const val KEY_PROGRESS = "progress_pct"
         private const val KEY_PLAYING = "is_playing"
 
         private val sharedScope = kotlinx.coroutines.CoroutineScope(
@@ -40,13 +49,20 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
         )
         private var pendingUpdateJob: kotlinx.coroutines.Job? = null
 
-        fun updateWidget(context: Context, song: Song?, isPlaying: Boolean) {
+        fun updateWidget(
+            context: Context,
+            song: Song?,
+            isPlaying: Boolean,
+            progressPercent: Int = -1
+        ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (song != null) {
                 prefs.edit()
                     .putString(KEY_TITLE, song.displayTitle)
                     .putString(KEY_ARTIST, song.artist)
                     .putString(KEY_ART_URI, song.albumArtUri.toString())
+                    .putString(KEY_FORMAT, song.audioFormatBadge)
+                    .apply { if (progressPercent >= 0) putInt(KEY_PROGRESS, progressPercent.coerceIn(0, 100)) }
                     .putBoolean(KEY_PLAYING, isPlaying)
                     .apply()
             } else {
@@ -56,12 +72,31 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
             val title = song?.displayTitle ?: prefs.getString(KEY_TITLE, null)
             val artist = song?.artist ?: prefs.getString(KEY_ARTIST, null)
             val artUriStr = song?.albumArtUri?.toString() ?: prefs.getString(KEY_ART_URI, null)
+            val formatBadge = song?.audioFormatBadge ?: prefs.getString(KEY_FORMAT, null)
+            val progress = if (progressPercent >= 0) progressPercent.coerceIn(0, 100) else prefs.getInt(KEY_PROGRESS, 0)
 
             pendingUpdateJob?.cancel()
             pendingUpdateJob = sharedScope.launch {
-                val artBitmap = loadSmallArtwork(context.applicationContext, artUriStr)
-                renderWidget(context.applicationContext, title, artist, artBitmap, isPlaying)
+                val rawBitmap = loadSmallArtwork(context.applicationContext, artUriStr)
+                val roundedBitmap = rawBitmap?.let { createRoundedArtwork(it) }
+                renderWidget(context.applicationContext, title, artist, formatBadge, roundedBitmap, isPlaying, progress)
             }
+        }
+
+        private fun createRoundedArtwork(src: Bitmap): Bitmap {
+            val size = 160
+            val scaled = if (src.width != size || src.height != size) {
+                Bitmap.createScaledBitmap(src, size, size, true)
+            } else src
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
+            canvas.drawRoundRect(rect, 28f, 28f, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, 0f, 0f, paint)
+            if (scaled !== src) scaled.recycle()
+            return out
         }
 
         private fun loadSmallArtwork(context: Context, uriString: String?): Bitmap? {
@@ -93,8 +128,10 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
             context: Context,
             title: String?,
             artist: String?,
+            formatBadge: String?,
             artwork: Bitmap?,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            progressPercent: Int
         ) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val componentName = ComponentName(context, OtiumAppWidgetProvider::class.java)
@@ -118,6 +155,15 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
                     views.setTextViewText(R.id.widget_artist, context.getString(R.string.widget_default_artist))
                 }
 
+                if (!formatBadge.isNullOrBlank()) {
+                    views.setViewVisibility(R.id.widget_format_badge, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_format_badge, formatBadge)
+                } else {
+                    views.setViewVisibility(R.id.widget_format_badge, View.GONE)
+                }
+
+                views.setProgressBar(R.id.widget_progress, 100, progressPercent.coerceIn(0, 100), false)
+
                 if (artwork != null) {
                     views.setImageViewBitmap(R.id.widget_album_art, artwork)
                 } else {
@@ -129,6 +175,7 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
 
                 val mainIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_OPEN_NOW_PLAYING, !title.isNullOrBlank())
                 }
                 val mainPendingIntent = PendingIntent.getActivity(context, 0, mainIntent, pendingFlags)
                 views.setOnClickPendingIntent(R.id.widget_container, mainPendingIntent)
@@ -171,8 +218,11 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
                 val title = prefs.getString(KEY_TITLE, null)
                 val artist = prefs.getString(KEY_ARTIST, null)
                 val artUriStr = prefs.getString(KEY_ART_URI, null)
+                val formatBadge = prefs.getString(KEY_FORMAT, null)
+                val progress = prefs.getInt(KEY_PROGRESS, 0)
                 val isPlaying = prefs.getBoolean(KEY_PLAYING, false)
-                renderWidget(appContext, title, artist, loadSmallArtwork(appContext, artUriStr), isPlaying)
+                val rounded = loadSmallArtwork(appContext, artUriStr)?.let { createRoundedArtwork(it) }
+                renderWidget(appContext, title, artist, formatBadge, rounded, isPlaying, progress)
             } finally {
                 pendingResult.finish()
             }

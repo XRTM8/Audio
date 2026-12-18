@@ -66,17 +66,25 @@ fun FloatingNavBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    Surface(
-        color = DarkSurface.copy(alpha = 0.96f),
-        modifier = modifier.fillMaxWidth()
+    val glassSheen = LocalOtiumColors.current.glassSheen
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-            HorizontalDivider(thickness = 0.6.dp, color = DarkCardBorder)
+        Surface(
+            color = DarkSurface.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(0.75.dp, glassSheen),
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavPillItem(

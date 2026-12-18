@@ -754,7 +754,8 @@ class AudioRepositoryImpl(
                 while (c.moveToNext()) {
                     val path = c.getString(pathCol) ?: ""
                     val duration = c.getLong(durationCol)
-                    val title = c.getString(titleCol) ?: UNKNOWN_TITLE
+                    val rawTitle = c.getString(titleCol) ?: UNKNOWN_TITLE
+                    val title = com.otium.audio.data.model.EncodingSanitizer.sanitize(rawTitle)
 
                     if (isVoiceNoteOrJunkAudio(path, title, duration, effectiveMinMs)) {
                         continue
@@ -770,9 +771,11 @@ class AudioRepositoryImpl(
                     val dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L
                     songDateModifiedMap[id] = dateModified
 
-                    val artist = c.getString(artistCol)
+                    val rawArtist = c.getString(artistCol)
                         ?.takeUnless { it == UNKNOWN_ARTIST_TAG } ?: UNKNOWN_ARTIST
-                    val album = c.getString(albumCol) ?: UNKNOWN_ALBUM
+                    val artist = com.otium.audio.data.model.EncodingSanitizer.sanitize(rawArtist)
+                    val rawAlbum = c.getString(albumCol) ?: UNKNOWN_ALBUM
+                    val album = com.otium.audio.data.model.EncodingSanitizer.sanitize(rawAlbum)
                     val added = c.getLong(addedCol)
                     val albumId = c.getLong(albumIdCol)
 

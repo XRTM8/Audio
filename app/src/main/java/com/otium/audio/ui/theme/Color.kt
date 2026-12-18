@@ -122,6 +122,120 @@ val LightOtiumColors = OtiumThemeColors(
     isDark = false
 )
 
+enum class OtiumThemePreset(
+    val previewSurface: Color,
+    val previewAccent: Color,
+    val forcesDark: Boolean? = true
+) {
+    OLED_STUDIO(Color(0xFF000000), Color(0xFFFFFFFF), forcesDark = null),
+    MIDNIGHT_SAPPHIRE(Color(0xFF080E1E), Color(0xFF5EA2FF), forcesDark = true),
+    CRIMSON_VELVET(Color(0xFF11070C), Color(0xFFFF5C8A), forcesDark = true),
+    EMERALD_FOREST(Color(0xFF06100B), Color(0xFF34D399), forcesDark = true),
+    AMBER_CAMPFIRE(Color(0xFF120C06), Color(0xFFF59E0B), forcesDark = true),
+    ROSE_QUARTZ(Color(0xFFFAF6F5), Color(0xFF9E1B42), forcesDark = false),
+    MATERIAL_YOU(Color(0xFF141824), Color(0xFFA8C7FA), forcesDark = null)
+}
+
+val MidnightSapphireColors = DarkOtiumColors.copy(
+    surface = Color(0xFF070B14),
+    surfaceVariant = Color(0xFF11192C),
+    surfaceContainer = Color(0xFF0C1222),
+    surfaceElevated = Color(0xFF18223A),
+    sheetBackground = Color(0xFF0B101E),
+    sheetCard = Color(0xFF121A2E),
+    sheetCardBorder = Color(0xFF213052),
+    cardBorder = Color(0xFF1E2B4A),
+    textPrimary = Color(0xFFF1F5FF),
+    textSecondary = Color(0xFF9BA8C7),
+    textTertiary = Color(0xFF667599),
+    accentTitaniumWhite = Color(0xFF5EA2FF),
+    accentTitaniumLight = Color(0xFF8EC0FF),
+    accentTitaniumMuted = Color(0x285EA2FF),
+    accentCyan = Color(0xFF5EA2FF),
+    accentGold = Color(0xFF7AB8FF),
+    glassSheen = Color(0x185EA2FF)
+)
+
+val CrimsonVelvetColors = DarkOtiumColors.copy(
+    surface = Color(0xFF0D0609),
+    surfaceVariant = Color(0xFF1D1016),
+    surfaceContainer = Color(0xFF140A0F),
+    surfaceElevated = Color(0xFF26151D),
+    sheetBackground = Color(0xFF12080D),
+    sheetCard = Color(0xFF1C0F15),
+    sheetCardBorder = Color(0xFF3A1E2B),
+    cardBorder = Color(0xFF331925),
+    textPrimary = Color(0xFFFFF4F6),
+    textSecondary = Color(0xFFC4A1AE),
+    textTertiary = Color(0xFF876471),
+    accentTitaniumWhite = Color(0xFFFF5C8A),
+    accentTitaniumLight = Color(0xFFFF85A8),
+    accentTitaniumMuted = Color(0x28FF5C8A),
+    accentCyan = Color(0xFFFF5C8A),
+    accentGold = Color(0xFFFF7A9E),
+    glassSheen = Color(0x18FF5C8A)
+)
+
+val EmeraldForestColors = DarkOtiumColors.copy(
+    surface = Color(0xFF050C09),
+    surfaceVariant = Color(0xFF0E1D16),
+    surfaceContainer = Color(0xFF09140F),
+    surfaceElevated = Color(0xFF152820),
+    sheetBackground = Color(0xFF08120E),
+    sheetCard = Color(0xFF102019),
+    sheetCardBorder = Color(0xFF1E3B2E),
+    cardBorder = Color(0xFF1A3529),
+    textPrimary = Color(0xFFF0FDF6),
+    textSecondary = Color(0xFF93B8A6),
+    textTertiary = Color(0xFF5C806F),
+    accentTitaniumWhite = Color(0xFF34D399),
+    accentTitaniumLight = Color(0xFF6EE7B7),
+    accentTitaniumMuted = Color(0x2834D399),
+    accentCyan = Color(0xFF34D399),
+    accentGold = Color(0xFF4ADE80),
+    glassSheen = Color(0x1834D399)
+)
+
+val AmberCampfireColors = DarkOtiumColors.copy(
+    surface = Color(0xFF0F0A05),
+    surfaceVariant = Color(0xFF1F160C),
+    surfaceContainer = Color(0xFF160F08),
+    surfaceElevated = Color(0xFF291D10),
+    sheetBackground = Color(0xFF140D07),
+    sheetCard = Color(0xFF1E150B),
+    sheetCardBorder = Color(0xFF3D2B16),
+    cardBorder = Color(0xFF362613),
+    textPrimary = Color(0xFFFFF8EE),
+    textSecondary = Color(0xFFC7B299),
+    textTertiary = Color(0xFF8A745B),
+    accentTitaniumWhite = Color(0xFFF59E0B),
+    accentTitaniumLight = Color(0xFFFBBF24),
+    accentTitaniumMuted = Color(0x28F59E0B),
+    accentCyan = Color(0xFFF59E0B),
+    accentGold = Color(0xFFFBBF24),
+    glassSheen = Color(0x18F59E0B)
+)
+
+val RoseQuartzColors = LightOtiumColors.copy(
+    surface = Color(0xFFFAF6F5),
+    surfaceVariant = Color(0xFFF0E5E7),
+    surfaceContainer = Color(0xFFF5ECEE),
+    surfaceElevated = Color(0xFFFFFFFF),
+    sheetBackground = Color(0xFFF7F0F2),
+    sheetCard = Color(0xFFFFFFFF),
+    sheetCardBorder = Color(0x1A9E1B42),
+    cardBorder = Color(0x1F9E1B42),
+    textPrimary = Color(0xFF1A0F13),
+    textSecondary = Color(0xFF695058),
+    textTertiary = Color(0xFF967C84),
+    accentTitaniumWhite = Color(0xFF9E1B42),
+    accentTitaniumLight = Color(0xFFC22D59),
+    accentTitaniumMuted = Color(0x1C9E1B42),
+    accentCyan = Color(0xFF9E1B42),
+    accentGold = Color(0xFF8B1538),
+    glassSheen = Color(0x149E1B42)
+)
+
 val LocalOtiumColors = staticCompositionLocalOf { DarkOtiumColors }
 
 // Dynamic Theme Color Accessors for Composable Tree

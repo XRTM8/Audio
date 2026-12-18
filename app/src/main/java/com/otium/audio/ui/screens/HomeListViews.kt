@@ -1,5 +1,6 @@
 package com.otium.audio.ui.screens
 
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +108,8 @@ internal fun MasterSongListView(
     selectedSongIds: Set<Long> = emptySet(),
     onToggleSelect: ((Song) -> Unit)? = null,
     showAlphabetScroller: Boolean = true,
+    recentSongs: List<Song> = emptyList(),
+    onRecentSongClick: ((Song, List<Song>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) {
@@ -131,6 +135,83 @@ internal fun MasterSongListView(
                 .fillMaxSize()
                 .padding(end = if (hasScroller) 14.dp else 0.dp)
         ) {
+            if (recentSongs.isNotEmpty() && onRecentSongClick != null) {
+                item(key = "recent_shelf", contentType = "recent_shelf") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tab_recent),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            ),
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(recentSongs, key = { "recent_${it.id}" }) { recentSong ->
+                                val isCurrent = currentSong?.id == recentSong.id
+                                Column(
+                                    modifier = Modifier
+                                        .width(92.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onRecentSongClick(recentSong, recentSongs) }
+                                        .padding(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(84.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(DarkSurfaceContainer)
+                                            .border(
+                                                width = if (isCurrent) 1.5.dp else 0.6.dp,
+                                                color = if (isCurrent) AccentGold else DarkCardBorder,
+                                                shape = RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(LocalContext.current)
+                                                .data(recentSong.albumArtUri)
+                                                .size(180, 180)
+                                                .crossfade(false)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                .build(),
+                                            contentDescription = recentSong.displayTitle,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = recentSong.displayTitle,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.5.sp
+                                        ),
+                                        color = if (isCurrent) AccentGold else TextPrimary,
+                                        maxLines = 1,
+                                        modifier = Modifier.basicMarquee()
+                                    )
+                                    Text(
+                                        text = recentSong.artist,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             items(
                 items = songs,
                 key = { song -> song.id },
@@ -193,7 +274,10 @@ internal fun ArtistListView(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Circular artist avatar with subtle ring border
+                // Circular artist avatar with album art or initial fallback
+                val artistArtUri = remember(artist.songs) {
+                    artist.songs.firstOrNull { it.albumArtUri != android.net.Uri.EMPTY }?.albumArtUri
+                }
                 Box(
                     modifier = Modifier
                         .size(52.dp)
@@ -209,6 +293,19 @@ internal fun ArtistListView(
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
+                    if (artistArtUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(artistArtUri)
+                                .size(120, 120)
+                                .crossfade(false)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .build(),
+                            contentDescription = artist.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {

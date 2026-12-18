@@ -118,6 +118,12 @@ class PlaybackPersistence(private val context: Context) {
 
     fun getSkippedUpdateVersion(): String? = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null)
 
+    fun saveThemePreset(presetName: String) {
+        prefs.edit().putString(KEY_THEME_PRESET, presetName).apply()
+    }
+
+    fun getThemePreset(): String = prefs.getString(KEY_THEME_PRESET, "OLED_STUDIO") ?: "OLED_STUDIO"
+
     fun clearQueue() {
         prefs.edit().remove(KEY_IDS).remove(KEY_INDEX).remove(KEY_POSITION).apply()
     }
@@ -152,5 +158,6 @@ class PlaybackPersistence(private val context: Context) {
         const val KEY_UPDATE_ETAG = "update_etag"
         const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
         const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
+        const val KEY_THEME_PRESET = "theme_preset"
     }
 }

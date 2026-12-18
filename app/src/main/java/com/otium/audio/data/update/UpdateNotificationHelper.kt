@@ -69,7 +69,7 @@ object UpdateNotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_otium_notif)
             .setContentTitle(context.getString(R.string.update_notif_available_title, info.versionName))
             .setContentText(
                 info.releaseNotes.ifBlank { context.getString(R.string.update_notif_available_body) }
@@ -117,7 +117,7 @@ object UpdateNotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_otium_notif)
             .setContentTitle(context.getString(R.string.update_notif_ready_title, versionName))
             .setContentText(context.getString(R.string.update_notif_ready_body))
             .setContentIntent(pendingInstall)

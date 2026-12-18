@@ -1,5 +1,6 @@
 package com.otium.audio.ui.theme
 
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -14,9 +15,17 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * Universal tactile spring motion specifications.
@@ -128,6 +137,7 @@ fun Modifier.sharedArtwork(key: Any): Modifier {
 object VisualStudiosPreferences {
     private val _squigglyScrubber = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
     private val _adaptiveTheme = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+    private val _themePreset = kotlinx.coroutines.flow.MutableStateFlow<OtiumThemePreset?>(null)
 
     fun isSquigglyScrubber(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<Boolean> {
         if (_squigglyScrubber.value == null) {
@@ -153,5 +163,55 @@ object VisualStudiosPreferences {
     fun setAdaptiveTheme(context: android.content.Context, enabled: Boolean) {
         com.otium.audio.playback.PlaybackPersistence(context).saveAdaptiveTheme(enabled)
         _adaptiveTheme.value = enabled
+    }
+
+    fun themePreset(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<OtiumThemePreset> {
+        if (_themePreset.value == null) {
+            val saved = com.otium.audio.playback.PlaybackPersistence(context).getThemePreset()
+            _themePreset.value = runCatching { OtiumThemePreset.valueOf(saved) }
+                .getOrDefault(OtiumThemePreset.OLED_STUDIO)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return _themePreset as kotlinx.coroutines.flow.StateFlow<OtiumThemePreset>
+    }
+
+    fun setThemePreset(context: android.content.Context, preset: OtiumThemePreset) {
+        com.otium.audio.playback.PlaybackPersistence(context).saveThemePreset(preset.name)
+        _themePreset.value = preset
+    }
+}
+
+/**
+ * Applies smooth horizontal fading edges to scrollable rows so chips never clip harshly.
+ */
+fun Modifier.horizontalFadingEdge(edgeWidth: Dp = 20.dp): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = edgeWidth.toPx().coerceAtMost(size.width / 4f)
+        if (fadePx > 0f && size.width > fadePx * 2f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    (fadePx / size.width) to Color.Black,
+                    1f - (fadePx / size.width) to Color.Black,
+                    1f to Color.Transparent
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
+
+@Composable
+fun rememberReduceMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
     }
 }

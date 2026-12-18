@@ -314,4 +314,12 @@
     <string name="update_notif_ready_body">Tap to install update</string>
     <string name="update_skip_version">Skip</string>
     <string name="update_install_now">Install</string>
+    <string name="theme_palette_title">Color Theme</string>
+    <string name="theme_oled_studio">OLED</string>
+    <string name="theme_midnight_sapphire">Sapphire</string>
+    <string name="theme_crimson_velvet">Crimson</string>
+    <string name="theme_emerald_forest">Emerald</string>
+    <string name="theme_amber_campfire">Campfire</string>
+    <string name="theme_rose_quartz">Rose</string>
+    <string name="theme_material_you">System</string>
 </resources>

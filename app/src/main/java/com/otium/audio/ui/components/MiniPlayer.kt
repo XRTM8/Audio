@@ -182,7 +182,7 @@ fun MiniPlayer(
         label = "mini_dark_vibrant"
     )
 
-    val baseBg = if (isDark) com.otium.audio.ui.theme.DarkSheetBackground else Color.White
+    val baseBg = LocalOtiumColors.current.sheetBackground
     val miniPlayerBg = remember(baseBg, animatedDarkVibrant, animatedVibrant, isDark) {
         if (isDark) {
             lerp(baseBg, animatedDarkVibrant, 0.28f)
@@ -379,7 +379,6 @@ fun MiniPlayer(
                         )
                     }
 
-                    val isDark = LocalOtiumColors.current.isDark
                     // Tactile Play/Pause Circle
                     Box(
                         modifier = Modifier
@@ -391,10 +390,10 @@ fun MiniPlayer(
                             .shadow(
                                 elevation = if (isPlayPressed) 2.dp else 5.dp,
                                 shape = CircleShape,
-                                spotColor = if (isDark) Color(0x66FFFFFF) else Color(0x33000000)
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                             )
                             .clip(CircleShape)
-                            .background(if (isDark) Color.White else Color(0xFF101217))
+                            .background(MaterialTheme.colorScheme.primary)
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = null,
@@ -416,7 +415,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (playing) "Pause" else "Play",
-                                tint = if (isDark) Color.Black else Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(23.dp)
                             )
                         }

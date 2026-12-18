@@ -72,6 +72,7 @@ import com.otium.audio.ui.theme.SuccessGreen
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
 import com.otium.audio.ui.theme.TextTertiary
+import com.otium.audio.ui.theme.horizontalFadingEdge
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -229,11 +230,12 @@ fun EqualizerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalFadingEdge(18.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Compact Instant Reset Icon Button
+                // Compact Instant Reset Icon Button + Always-Visible AutoEq Import
                 Box(
                     modifier = Modifier
                         .size(34.dp)
@@ -251,47 +253,6 @@ fun EqualizerSheet(
                     )
                 }
 
-                // Studio Acoustic Presets
-                val presetLabels = mapOf(
-                    "Flat" to stringResource(R.string.eq_preset_flat),
-                    "Warm" to stringResource(R.string.eq_preset_warm),
-                    "Bass" to stringResource(R.string.eq_preset_bass),
-                    "Vocal" to stringResource(R.string.eq_preset_vocal),
-                    "Bright" to stringResource(R.string.eq_preset_bright),
-                    "Loudness" to stringResource(R.string.eq_preset_loudness),
-                    "Custom" to stringResource(R.string.eq_preset_custom)
-                )
-
-                state.presets.forEach { preset ->
-                    val isSelected = state.currentPreset == preset
-                    val label = presetLabels[preset] ?: preset
-
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onPresetSelected(preset) },
-                        label = {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentTitaniumWhite,
-                            selectedLabelColor = if (isDark) Color.Black else Color.White,
-                            containerColor = DarkSheetCard,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = if (isSelected) AccentTitaniumWhite else DarkSheetCardBorder
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                }
-
-                // Import AutoEq (.txt) Parametric EQ chip
                 val eqContext = LocalContext.current
                 val autoEqLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
@@ -343,6 +304,46 @@ fun EqualizerSheet(
                     ),
                     shape = RoundedCornerShape(12.dp)
                 )
+
+                // Studio Acoustic Presets
+                val presetLabels = mapOf(
+                    "Flat" to stringResource(R.string.eq_preset_flat),
+                    "Warm" to stringResource(R.string.eq_preset_warm),
+                    "Bass" to stringResource(R.string.eq_preset_bass),
+                    "Vocal" to stringResource(R.string.eq_preset_vocal),
+                    "Bright" to stringResource(R.string.eq_preset_bright),
+                    "Loudness" to stringResource(R.string.eq_preset_loudness),
+                    "Custom" to stringResource(R.string.eq_preset_custom)
+                )
+
+                state.presets.forEach { preset ->
+                    val isSelected = state.currentPreset == preset
+                    val label = presetLabels[preset] ?: preset
+
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onPresetSelected(preset) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentTitaniumWhite,
+                            selectedLabelColor = if (isDark) Color.Black else Color.White,
+                            containerColor = DarkSheetCard,
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = if (isSelected) AccentTitaniumWhite else DarkSheetCardBorder
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

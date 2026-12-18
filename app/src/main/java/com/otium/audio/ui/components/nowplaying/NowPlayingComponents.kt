@@ -1,6 +1,7 @@
 package com.otium.audio.ui.components.nowplaying
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -49,8 +52,11 @@ import com.otium.audio.R
 import com.otium.audio.playback.EqualizerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +80,7 @@ import com.otium.audio.ui.theme.LocalOtiumColors
 import com.otium.audio.ui.theme.OtiumMotion
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.TextSecondary
+import com.otium.audio.ui.theme.horizontalFadingEdge
 
 @Composable
 fun NowPlayingTopBar(
@@ -84,6 +91,7 @@ fun NowPlayingTopBar(
     onToggleFavorite: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenMore: () -> Unit,
+    onCycleDeckStyle: (() -> Unit)? = null,
     haptic: HapticFeedback,
     modifier: Modifier = Modifier
 ) {
@@ -134,21 +142,58 @@ fun NowPlayingTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.align(Alignment.CenterEnd)
             ) {
-                IconButton(onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleFavorite()
-                }) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isFavorite) ErrorRed else TextSecondary,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = favScale
-                                scaleY = favScale
-                            }
-                            .size(22.dp)
-                    )
+                if (onCycleDeckStyle != null) {
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCycleDeckStyle()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Album,
+                            contentDescription = "Switch Player Style",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                val burstScale = remember { Animatable(0.6f) }
+                val burstAlpha = remember { Animatable(0f) }
+                var previousFav by remember { mutableStateOf(isFavorite) }
+                LaunchedEffect(isFavorite) {
+                    if (isFavorite && !previousFav) {
+                        burstScale.snapTo(0.7f)
+                        burstAlpha.snapTo(0.75f)
+                        burstScale.animateTo(1.85f, tween(340))
+                        burstAlpha.animateTo(0f, tween(200))
+                    }
+                    previousFav = isFavorite
+                }
+
+                Box(contentAlignment = Alignment.Center) {
+                    if (burstAlpha.value > 0.01f) {
+                        Canvas(modifier = Modifier.size(30.dp)) {
+                            drawCircle(
+                                color = ErrorRed.copy(alpha = burstAlpha.value),
+                                radius = (size.minDimension / 2f) * burstScale.value,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                            )
+                        }
+                    }
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleFavorite()
+                    }) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (isFavorite) ErrorRed else TextSecondary,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = favScale
+                                    scaleY = favScale
+                                }
+                                .size(22.dp)
+                        )
+                    }
                 }
 
                 IconButton(onClick = onOpenMore) {
@@ -420,6 +465,7 @@ fun QuickSoundProfilesRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .horizontalFadingEdge(22.dp)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
