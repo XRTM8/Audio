@@ -36,8 +36,11 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Run Unit Tests & Lint
-        run: ./gradlew testGithubDebugUnitTest testPlaystoreDebugUnitTest lintGithubRelease lintPlaystoreRelease --stacktrace
+      - name: Run Unit Tests
+        run: ./gradlew testGithubDebugUnitTest testPlaystoreDebugUnitTest --stacktrace
+
+      - name: Run Release Lint
+        run: ./gradlew lintGithubRelease lintPlaystoreRelease --stacktrace
 
       - name: Decode Release Keystore (if configured)
         env:
