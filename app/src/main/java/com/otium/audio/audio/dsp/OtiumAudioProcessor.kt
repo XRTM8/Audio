@@ -26,6 +26,10 @@ class OtiumAudioProcessor(
 
     private val filters = Array(BAND_FREQUENCIES_HZ.size) { Array(CHANNELS_MAX) { Biquad() } }
     private val bassBoostFilter = Array(CHANNELS_MAX) { Biquad() }
+    private val deMudFilter = Array(CHANNELS_MAX) { Biquad() }
+    private val sideHighPass = Biquad()
+    private val exciterLp = Array(CHANNELS_MAX) { Biquad() }
+    private val exciterDcState = FloatArray(CHANNELS_MAX)
     private val preAmp = Array(CHANNELS_MAX) { Biquad() }
     private var limiter = PeakLimiter()
 
@@ -62,8 +66,8 @@ class OtiumAudioProcessor(
         // ~8ms control smoothing time constant to eliminate zipper noise on slider drags
         paramSmoothCoeff = (1.0 - exp(-1.0 / (0.008 * sampleRateHz))).toFloat().coerceIn(0.0005f, 0.25f)
         lastSyncedState = null
-        syncFromController(immediate = true)
         rebuildFilters()
+        syncFromController(immediate = true)
         limiter.configure(sampleRateHz)
         reverb.configure(sampleRateHz)
         chorus.configure(sampleRateHz)
@@ -78,6 +82,10 @@ class OtiumAudioProcessor(
         VisualizerBridge.reset()
         filters.forEach { perChannel -> perChannel.forEach { it.reset() } }
         bassBoostFilter.forEach { it.reset() }
+        deMudFilter.forEach { it.reset() }
+        sideHighPass.reset()
+        exciterLp.forEach { it.reset() }
+        exciterDcState.fill(0f)
         preAmp.forEach { it.reset() }
         limiter.reset()
         reverb.reset()
@@ -120,8 +128,24 @@ class OtiumAudioProcessor(
                     right = preAmp[1].process(right)
 
                     if (appliedBassBoost > 0.5f) {
+                        val excMix = ((appliedBassBoost - 150f) / 850f).coerceIn(0f, 1f) * 0.08f
+                        if (excMix > 0.001f) {
+                            val subL = exciterLp[0].process(left)
+                            val subR = exciterLp[1].process(right)
+                            val rawHarmL = subL * subL * 1.4f - abs(subL) * 0.35f
+                            val rawHarmR = subR * subR * 1.4f - abs(subR) * 0.35f
+                            // 1-pole DC blocker prevents even-order harmonics from shifting DC bias
+                            exciterDcState[0] += 0.005f * (rawHarmL - exciterDcState[0])
+                            exciterDcState[1] += 0.005f * (rawHarmR - exciterDcState[1])
+                            left += (rawHarmL - exciterDcState[0]) * excMix
+                            right += (rawHarmR - exciterDcState[1]) * excMix
+                        }
                         left = bassBoostFilter[0].process(left)
                         right = bassBoostFilter[1].process(right)
+                        if (appliedBassBoost > 300f) {
+                            left = deMudFilter[0].process(left)
+                            right = deMudFilter[1].process(right)
+                        }
                     }
 
                     val bandFilters = filters
@@ -131,11 +155,15 @@ class OtiumAudioProcessor(
                     }
 
                     if (appliedVirtualizer > 0.5f) {
+                        // Bass Mono-Maker: lock frequencies below ~140 Hz to mono while widening
+                        // upper frequencies cleanly like door tweeters and cabin surrounds.
                         val widthFactor = 1.0f + (appliedVirtualizer / 1000f) * 1.5f
                         val mid = (left + right) * 0.5f
-                        val side = (left - right) * 0.5f * widthFactor
-                        left = mid + side
-                        right = mid - side
+                        val rawSide = (left - right) * 0.5f
+                        val highSide = sideHighPass.process(rawSide)
+                        val widenedSide = highSide * widthFactor
+                        left = mid + widenedSide
+                        right = mid - widenedSide
                     }
 
                     if (clarity.strength > 0) {
@@ -180,7 +208,17 @@ class OtiumAudioProcessor(
 
                     sample = preAmp[channel].process(sample)
                     if (appliedBassBoost > 0.5f) {
+                        val excMix = ((appliedBassBoost - 150f) / 850f).coerceIn(0f, 1f) * 0.08f
+                        if (excMix > 0.001f) {
+                            val sub = exciterLp[channel].process(sample)
+                            val rawHarm = sub * sub * 1.4f - abs(sub) * 0.35f
+                            exciterDcState[channel] += 0.005f * (rawHarm - exciterDcState[channel])
+                            sample += (rawHarm - exciterDcState[channel]) * excMix
+                        }
                         sample = bassBoostFilter[channel].process(sample)
+                        if (appliedBassBoost > 300f) {
+                            sample = deMudFilter[channel].process(sample)
+                        }
                     }
                     val bandFilters = filters
                     for (band in bandFilters.indices) {
@@ -214,13 +252,21 @@ class OtiumAudioProcessor(
 
     private fun rebuildFilters() {
         val q = 1.4f
+        sideHighPass.configureHighPass(sampleRateHz, 140f, 0.7071f)
         for (channel in 0 until channelCount) {
-            bassBoostFilter[channel].configurePeaking(
+            bassBoostFilter[channel].configureLowShelf(
                 sampleRateHz = sampleRateHz,
-                centreHz = 75f,
+                freqHz = 55f,
                 gainDb = 0f,
-                q = 0.9f
+                slope = 0.8f
             )
+            deMudFilter[channel].configurePeaking(
+                sampleRateHz = sampleRateHz,
+                centreHz = 260f,
+                gainDb = 0f,
+                q = 1.1f
+            )
+            exciterLp[channel].configureLowPass(sampleRateHz, 65f, 0.7071f)
         }
         for (band in BAND_FREQUENCIES_HZ.indices) {
             for (channel in 0 until channelCount) {
@@ -262,8 +308,10 @@ class OtiumAudioProcessor(
                 preAmp[ch].configureGain(appliedPreAmpDb)
             }
             val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            val deMudDb = if (appliedBassBoost > 300f) -((appliedBassBoost - 300f) / 700f) * 1.4f else 0f
             for (ch in 0 until channelCount) {
-                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+                bassBoostFilter[ch].configureLowShelf(sampleRateHz, 55f, boostDb, 0.8f)
+                deMudFilter[ch].configurePeaking(sampleRateHz, 260f, deMudDb, 1.1f)
             }
             for (band in BAND_FREQUENCIES_HZ.indices) {
                 appliedGains[band] = targetGains[band]
@@ -274,7 +322,9 @@ class OtiumAudioProcessor(
         }
 
         reverb.strength = if (enabled) state.reverbStrength else 0
-        reverb.preset = state.reverbPreset
+        if (reverb.preset != state.reverbPreset) {
+            reverb.preset = state.reverbPreset
+        }
         chorus.strength = if (enabled) state.chorusStrength else 0
         clarity.strength = if (enabled) state.clarityStrength else 0
 
@@ -314,14 +364,18 @@ class OtiumAudioProcessor(
         if (abs(bassDiff) > 0.5f) {
             appliedBassBoost += bassDiff * alpha
             val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            val deMudDb = if (appliedBassBoost > 300f) -((appliedBassBoost - 300f) / 700f) * 1.4f else 0f
             for (ch in 0 until channelCount) {
-                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+                bassBoostFilter[ch].configureLowShelf(sampleRateHz, 55f, boostDb, 0.8f)
+                deMudFilter[ch].configurePeaking(sampleRateHz, 260f, deMudDb, 1.1f)
             }
         } else if (appliedBassBoost != targetBassBoost) {
             appliedBassBoost = targetBassBoost
             val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            val deMudDb = if (appliedBassBoost > 300f) -((appliedBassBoost - 300f) / 700f) * 1.4f else 0f
             for (ch in 0 until channelCount) {
-                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+                bassBoostFilter[ch].configureLowShelf(sampleRateHz, 55f, boostDb, 0.8f)
+                deMudFilter[ch].configurePeaking(sampleRateHz, 260f, deMudDb, 1.1f)
             }
         }
 

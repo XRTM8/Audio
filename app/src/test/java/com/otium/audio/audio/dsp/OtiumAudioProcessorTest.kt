@@ -147,4 +147,107 @@ class OtiumAudioProcessorTest {
             assertTrue("Sample must stay strictly bounded <= 1.0f", abs(s) <= 1.0f)
         }
     }
+
+    @Test
+    fun bassMonoMaker_attenuatesSubBassSideMoreThanHighFreqSide() {
+        val sr = 48_000
+        val controller = org.mockito.Mockito.mock(com.otium.audio.playback.EqualizerController::class.java)
+        val eqState = kotlinx.coroutines.flow.MutableStateFlow(
+            com.otium.audio.playback.EqualizerState(
+                isEnabled = true,
+                isAutoPreAmpEnabled = false,
+                virtualizerStrength = 700
+            )
+        )
+        org.mockito.Mockito.`when`(controller.state).thenReturn(eqState)
+
+        fun measureSideEnergy(freqHz: Double): Double {
+            val processor = OtiumAudioProcessor(controller)
+            processor.configure(
+                androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                    sr,
+                    2,
+                    androidx.media3.common.C.ENCODING_PCM_FLOAT
+                )
+            )
+            processor.flush()
+            val frames = 2048
+            val input = java.nio.ByteBuffer.allocateDirect(frames * 2 * 4).order(java.nio.ByteOrder.nativeOrder())
+            for (i in 0 until frames) {
+                val s = sin(2.0 * PI * freqHz * i / sr).toFloat() * 0.4f
+                input.putFloat(s)   // L
+                input.putFloat(-s)  // R (pure side signal)
+            }
+            input.flip()
+            processor.queueInput(input)
+            val output = processor.output
+            var sideSq = 0.0
+            var idx = 0
+            while (output.remaining() >= 8) {
+                val l = output.float
+                val r = output.float
+                if (idx >= 512) {
+                    val side = (l - r) * 0.5
+                    sideSq += side * side
+                }
+                idx++
+            }
+            return sideSq / (frames - 512)
+        }
+
+        val lowSide = measureSideEnergy(60.0)
+        val highSide = measureSideEnergy(2_000.0)
+        assertTrue("60 Hz side ($lowSide) must be strongly attenuated vs 2 kHz side ($highSide)", lowSide < highSide * 0.15)
+    }
+
+    @Test
+    fun subHarmonicExciter_dcBlockerKeepsMeanNearZero() {
+        val sr = 48_000
+        val controller = org.mockito.Mockito.mock(com.otium.audio.playback.EqualizerController::class.java)
+        val eqState = kotlinx.coroutines.flow.MutableStateFlow(
+            com.otium.audio.playback.EqualizerState(
+                isEnabled = true,
+                isAutoPreAmpEnabled = false,
+                bassBoostStrength = 1000
+            )
+        )
+        org.mockito.Mockito.`when`(controller.state).thenReturn(eqState)
+
+        val processor = OtiumAudioProcessor(controller)
+        processor.configure(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                sr,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_FLOAT
+            )
+        )
+        processor.flush()
+
+        // 48 Hz at 48 kHz = exactly 1000 samples/cycle, so 6000 measured samples is 6 exact cycles (zero window leakage)
+        val frames = 10_000
+        val input = java.nio.ByteBuffer.allocateDirect(frames * 2 * 4).order(java.nio.ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            val s = sin(2.0 * PI * 48.0 * i / sr).toFloat() * 0.6f
+            input.putFloat(s)
+            input.putFloat(s)
+        }
+        input.flip()
+        processor.queueInput(input)
+
+        val output = processor.output
+        var sum = 0.0
+        var count = 0
+        var idx = 0
+        while (output.remaining() >= 8) {
+            val l = output.float
+            output.float
+            if (idx in 4000 until 10_000) {
+                sum += l
+                count++
+            }
+            idx++
+        }
+        val mean = abs(sum / count)
+        assertTrue("DC offset must remain negligible (< 0.01), got $mean", mean < 0.01)
+    }
 }

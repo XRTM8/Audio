@@ -61,8 +61,12 @@ object UpdateChecker {
 
             if (code == HttpURLConnection.HTTP_OK) {
                 val responseEtag = connection.getHeaderField("ETag")
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = reader.use { it.readText() }
+                val response = connection.inputStream.use { stream ->
+                    com.otium.audio.data.io.BoundedTextReader.readStream(
+                        stream,
+                        com.otium.audio.data.io.BoundedTextReader.MAX_API_JSON_BYTES
+                    )
+                } ?: return@withContext UpdateCheckOutcome(update = null)
                 val json = JSONObject(response)
 
                 val tagName = json.optString("tag_name", "").removePrefix("v").trim()
@@ -206,7 +210,12 @@ object UpdateChecker {
                 setRequestProperty("User-Agent", "Otium-Audio-App")
             }
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val text = conn.inputStream.use { stream ->
+                com.otium.audio.data.io.BoundedTextReader.readStream(
+                    stream,
+                    com.otium.audio.data.io.BoundedTextReader.MAX_CHECKSUM_BYTES
+                )
+            } ?: return null
             text.lineSequence()
                 .map { it.trim() }
                 .firstOrNull { line ->

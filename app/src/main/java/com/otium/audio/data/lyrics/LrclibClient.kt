@@ -47,8 +47,12 @@ object LrclibClient {
                         else -> null
                     }
                     if (lrcFile != null) {
-                        val parsed = LrcParser.parse(lrcFile.readText())
-                        if (parsed.lines.isNotEmpty()) return@withContext parsed
+                        val content = com.otium.audio.data.io.BoundedTextReader.readFile(
+                            lrcFile,
+                            com.otium.audio.data.io.BoundedTextReader.MAX_LYRICS_BYTES
+                        )
+                        val parsed = content?.let { LrcParser.parse(it) }
+                        if (parsed != null && parsed.lines.isNotEmpty()) return@withContext parsed
                     }
                 }
             } catch (_: Exception) {}
@@ -60,16 +64,24 @@ object LrclibClient {
         val plainCacheFile = File(cacheDir, "$songId.txt")
         if (cacheFile.exists() && cacheFile.length() > 0) {
             try {
-                val cachedText = cacheFile.readText()
-                val parsed = LrcParser.parse(cachedText)
-                if (parsed.lines.isNotEmpty()) return@withContext parsed
+                val cachedText = com.otium.audio.data.io.BoundedTextReader.readFile(
+                    cacheFile,
+                    com.otium.audio.data.io.BoundedTextReader.MAX_LYRICS_BYTES
+                )
+                val parsed = cachedText?.let { LrcParser.parse(it) }
+                if (parsed != null && parsed.lines.isNotEmpty()) return@withContext parsed
             } catch (_: Exception) {}
         }
         if (plainCacheFile.exists() && plainCacheFile.length() > 0) {
             try {
-                val lines = plainCacheFile.readText().lines()
-                    .filter { it.isNotBlank() }
-                    .map { LyricLine(0L, it.trim()) }
+                val plainText = com.otium.audio.data.io.BoundedTextReader.readFile(
+                    plainCacheFile,
+                    com.otium.audio.data.io.BoundedTextReader.MAX_LYRICS_BYTES
+                )
+                val lines = plainText?.lines()
+                    ?.filter { it.isNotBlank() }
+                    ?.map { LyricLine(0L, it.trim()) }
+                    .orEmpty()
                 if (lines.isNotEmpty()) return@withContext TrackLyrics(lines = lines, isSynced = false)
             } catch (_: Exception) {}
         }

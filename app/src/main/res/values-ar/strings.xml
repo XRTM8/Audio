@@ -230,6 +230,7 @@
     <string name="eq_spatial_fx">المؤثرات الفراغية</string>
     <string name="eq_reverb">الصدى الفراغي</string>
     <string name="eq_reverb_studio">استوديو</string>
+    <string name="eq_reverb_cabin">كابينة السيارة</string>
     <string name="eq_reverb_room">غرفة</string>
     <string name="eq_reverb_hall">قاعة</string>
     <string name="eq_reverb_plate">لوحي</string>

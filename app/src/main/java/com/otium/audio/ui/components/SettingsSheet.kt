@@ -164,8 +164,13 @@ fun SettingsSheet(
         if (uri != null) {
             scope.launch {
                 val jsonString = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.bufferedReader().use { it.readText() }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            com.otium.audio.data.io.BoundedTextReader.readStream(
+                                stream,
+                                com.otium.audio.data.io.BoundedTextReader.MAX_BACKUP_BYTES
+                            )
+                        }
                     }
                 }.getOrNull()
 

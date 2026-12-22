@@ -230,6 +230,7 @@
     <string name="eq_spatial_fx">Spatial Effects</string>
     <string name="eq_reverb">Spatial Reverb</string>
     <string name="eq_reverb_studio">Studio</string>
+    <string name="eq_reverb_cabin">Car Cabin</string>
     <string name="eq_reverb_room">Room</string>
     <string name="eq_reverb_hall">Hall</string>
     <string name="eq_reverb_plate">Plate</string>

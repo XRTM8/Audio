@@ -23,6 +23,7 @@ class AudiophileReverb {
         private set
 
     private var sampleRateHz: Int = 44_100
+    private val cabinReflections = CabinReflections()
 
     // Base prime-based delay lengths at 44.1 kHz, scaled dynamically to active sampleRateHz
     private val baseCombDelaysL = intArrayOf(1116, 1188, 1277, 1356)
@@ -70,6 +71,7 @@ class AudiophileReverb {
             allpassLenL2 = (441 * scale).toInt().coerceIn(16, allpassL2.size - 1)
             allpassLenR1 = (567 * scale).toInt().coerceIn(16, allpassR1.size - 1)
             allpassLenR2 = (452 * scale).toInt().coerceIn(16, allpassR2.size - 1)
+            cabinReflections.configure(sampleRateHz)
             reset()
         }
     }
@@ -118,6 +120,7 @@ class AudiophileReverb {
 
         outLeft = 0f
         outRight = 0f
+        cabinReflections.reset()
     }
 
     /**
@@ -127,6 +130,13 @@ class AudiophileReverb {
         if (strength <= 0) {
             outLeft = left
             outRight = right
+            return
+        }
+
+        if (preset == "Cabin") {
+            cabinReflections.process(left, right, strength)
+            outLeft = cabinReflections.outLeft
+            outRight = cabinReflections.outRight
             return
         }
 

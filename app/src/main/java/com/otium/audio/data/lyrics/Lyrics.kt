@@ -126,8 +126,12 @@ object LrcParser {
             for (ext in candidateExtensions) {
                 val candidateFile = File(basePath + ext)
                 if (candidateFile.exists() && candidateFile.canRead()) {
-                    val parsed = parse(candidateFile.readText())
-                    if (parsed.lines.isNotEmpty()) {
+                    val text = com.otium.audio.data.io.BoundedTextReader.readFile(
+                        candidateFile,
+                        com.otium.audio.data.io.BoundedTextReader.MAX_LYRICS_BYTES
+                    )
+                    val parsed = text?.let { parse(it) }
+                    if (parsed != null && parsed.lines.isNotEmpty()) {
                         synchronized(lyricsCache) { lyricsCache.put(audioPath, parsed) }
                         return parsed
                     }
@@ -144,8 +148,12 @@ object LrcParser {
                     f.nameWithoutExtension.equals(baseName, ignoreCase = true)
                 }?.firstOrNull()
                 if (matchedLrc != null && matchedLrc.canRead()) {
-                    val parsed = parse(matchedLrc.readText())
-                    if (parsed.lines.isNotEmpty()) {
+                    val text = com.otium.audio.data.io.BoundedTextReader.readFile(
+                        matchedLrc,
+                        com.otium.audio.data.io.BoundedTextReader.MAX_LYRICS_BYTES
+                    )
+                    val parsed = text?.let { parse(it) }
+                    if (parsed != null && parsed.lines.isNotEmpty()) {
                         synchronized(lyricsCache) { lyricsCache.put(audioPath, parsed) }
                         return parsed
                     }

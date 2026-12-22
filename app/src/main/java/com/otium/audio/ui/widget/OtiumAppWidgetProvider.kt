@@ -26,10 +26,6 @@ import kotlinx.coroutines.launch
 
 class OtiumAppWidgetProvider : AppWidgetProvider() {
 
-    private val widgetScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-    )
-
     companion object {
         const val ACTION_PLAY_PAUSE = "com.otium.audio.ACTION_PLAY_PAUSE"
         const val ACTION_SKIP_NEXT = "com.otium.audio.ACTION_SKIP_NEXT"
@@ -212,7 +208,7 @@ class OtiumAppWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val pendingResult = goAsync()
         val appContext = context.applicationContext
-        widgetScope.launch {
+        sharedScope.launch {
             try {
                 val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val title = prefs.getString(KEY_TITLE, null)

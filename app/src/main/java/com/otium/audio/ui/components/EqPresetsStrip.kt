@@ -41,6 +41,7 @@ import com.otium.audio.ui.theme.DarkSheetCard
 import com.otium.audio.ui.theme.DarkSheetCardBorder
 import com.otium.audio.ui.theme.TextPrimary
 import com.otium.audio.ui.theme.horizontalFadingEdge
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun EqPresetsStrip(
@@ -76,24 +77,34 @@ internal fun EqPresetsStrip(
         }
 
         val eqContext = LocalContext.current
+        val eqScope = androidx.compose.runtime.rememberCoroutineScope()
         val autoEqLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri != null) {
-                val text = runCatching {
-                    eqContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
-                val gains = text?.let { AutoEqParser.parseTo10BandGains(it) }
-                if (gains != null) {
-                    if (!state.isEnabled) onToggleEnabled(true)
-                    gains.forEachIndexed { idx, db ->
-                        if (idx < state.bands.size) {
-                            onBandLevelChange(idx.toShort(), db)
-                        }
+                eqScope.launch {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            eqContext.contentResolver.openInputStream(uri)?.use { stream ->
+                                com.otium.audio.data.io.BoundedTextReader.readStream(
+                                    stream,
+                                    com.otium.audio.data.io.BoundedTextReader.MAX_AUTOEQ_BYTES
+                                )
+                            }
+                        }.getOrNull()
                     }
-                    Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_applied), Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_invalid), Toast.LENGTH_SHORT).show()
+                    val gains = text?.let { AutoEqParser.parseTo10BandGains(it) }
+                    if (gains != null) {
+                        if (!state.isEnabled) onToggleEnabled(true)
+                        gains.forEachIndexed { idx, db ->
+                            if (idx < state.bands.size) {
+                                onBandLevelChange(idx.toShort(), db)
+                            }
+                        }
+                        Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_applied), Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(eqContext, eqContext.getString(R.string.eq_autoeq_invalid), Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }

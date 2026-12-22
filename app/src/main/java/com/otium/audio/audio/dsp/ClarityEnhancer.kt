@@ -59,11 +59,11 @@ class ClarityEnhancer {
                 gainDb = deHarshGainDb,
                 q = 1.8f
             )
-            airFilters[ch].configurePeaking(
+            airFilters[ch].configureHighShelf(
                 sampleRateHz = sampleRateHz,
-                centreHz = 12000f,
+                freqHz = 11_500f,
                 gainDb = airGainDb,
-                q = 1.2f
+                slope = 0.7f
             )
         }
     }

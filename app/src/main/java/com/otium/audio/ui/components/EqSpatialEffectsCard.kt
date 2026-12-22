@@ -185,6 +185,7 @@ internal fun EqSpatialEffectsSection(
         Spacer(modifier = Modifier.height(6.dp))
 
         val reverbLabels = mapOf(
+            "Cabin" to stringResource(R.string.eq_reverb_cabin),
             "Studio" to stringResource(R.string.eq_reverb_studio),
             "Room" to stringResource(R.string.eq_reverb_room),
             "Hall" to stringResource(R.string.eq_reverb_hall),
@@ -196,7 +197,7 @@ internal fun EqSpatialEffectsSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Studio", "Room", "Hall", "Plate").forEach { preset ->
+            listOf("Cabin", "Studio", "Room", "Hall", "Plate").forEach { preset ->
                 val isSelected = state.reverbPreset == preset
                 FilterChip(
                     selected = isSelected,
