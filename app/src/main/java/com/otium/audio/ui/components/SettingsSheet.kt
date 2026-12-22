@@ -58,7 +58,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,7 +135,7 @@ fun SettingsSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val globalUpdateState by UpdateManager.state.collectAsState()
+    val globalUpdateState by UpdateManager.state.collectAsStateWithLifecycle()
     val isCheckingUpdate = globalUpdateState is UpdateState.Checking
     val updateResultText = when (globalUpdateState) {
         is UpdateState.UpToDate -> stringResource(R.string.settings_up_to_date)
@@ -602,6 +602,25 @@ fun SettingsSheet(
                     onCheckedChange = onToggleResumeOnHeadsetConnect,
                     switchColors = studioSwitchColors
                 )
+
+                SettingsCardDivider()
+
+                val persistence = remember(context) {
+                    com.otium.audio.playback.PlaybackPersistence(context.applicationContext)
+                }
+                var isOnlineLyricsEnabled by remember {
+                    mutableStateOf(persistence.isOnlineLyricsEnabled())
+                }
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_online_lyrics),
+                    subtitle = stringResource(R.string.settings_online_lyrics_sub),
+                    checked = isOnlineLyricsEnabled,
+                    onCheckedChange = { enabled ->
+                        isOnlineLyricsEnabled = enabled
+                        persistence.saveOnlineLyricsEnabled(enabled)
+                    },
+                    switchColors = studioSwitchColors
+                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -610,13 +629,13 @@ fun SettingsSheet(
             SettingsSectionLabel(stringResource(R.string.settings_section_visual_studios))
             val isSquigglyEnabled by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .isSquigglyScrubber(context)
-                .collectAsState()
+                .collectAsStateWithLifecycle()
             val isAdaptiveThemeEnabled by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .isAdaptiveTheme(context)
-                .collectAsState()
+                .collectAsStateWithLifecycle()
             val activeThemePreset by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .themePreset(context)
-                .collectAsState()
+                .collectAsStateWithLifecycle()
             SettingsGroupCard {
                 Text(
                     text = stringResource(R.string.theme_palette_title),
@@ -790,185 +809,6 @@ fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(28.dp))
-        }
-    }
-}
-
-@Composable
-private fun SettingsSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.5.sp
-        ),
-        color = AccentGold,
-        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-    )
-}
-
-@Composable
-private fun SettingsGroupCard(
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = DarkSheetCard,
-        border = BorderStroke(1.dp, DarkSheetCardBorder)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun SettingsCardDivider() {
-    Spacer(modifier = Modifier.height(12.dp))
-    HorizontalDivider(thickness = 0.6.dp, color = DarkCardBorder.copy(alpha = 0.55f))
-    Spacer(modifier = Modifier.height(12.dp))
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    switchColors: androidx.compose.material3.SwitchColors
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = switchColors
-        )
-    }
-}
-
-@Composable
-private fun SettingsActionPill(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    iconTint: Color = AccentGold,
-    iconRotation: Float = 0f,
-    isLoading: Boolean = false,
-    enabled: Boolean = true
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        color = DarkSurfaceContainer,
-        border = BorderStroke(1.dp, DarkSheetCardBorder),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = AccentGold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .then(if (iconRotation != 0f) Modifier.rotate(iconRotation) else Modifier)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsSegmentedRow(
-    options: List<Pair<Int, String>>,
-    selectedValue: Int,
-    onSelect: (Int) -> Unit
-) {
-    val isDark = LocalOtiumColors.current.isDark
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        options.forEach { (value, label) ->
-            val isSelected = selectedValue == value
-            val pillBg = if (isSelected) {
-                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-            } else {
-                if (isDark) DarkSurfaceContainer else Color(0xFFF1F4F8)
-            }
-            val pillBorder = if (isSelected) {
-                if (isDark) AccentTitaniumWhite else Color(0xFF0F1115)
-            } else {
-                DarkSheetCardBorder
-            }
-            val pillTextColor = if (isSelected) {
-                if (isDark) Color.Black else Color.White
-            } else {
-                TextSecondary
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(pillBg)
-                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
-                    .clickable { onSelect(value) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = pillTextColor,
-                    maxLines = 1
-                )
-            }
         }
     }
 }

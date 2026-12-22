@@ -27,7 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +39,6 @@ import androidx.core.content.ContextCompat
 import com.otium.audio.OtiumApplication
 import com.otium.audio.audio.dsp.VisualizerBridge
 import com.otium.audio.data.model.Song
-import com.otium.audio.ui.components.DeleteSongDialog
 import com.otium.audio.ui.components.DeleteSongsDialog
 import com.otium.audio.ui.components.EqualizerSheet
 import com.otium.audio.ui.components.PlaylistPickerBottomSheet
@@ -64,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MusicViewModel by viewModels {
         val app = application as OtiumApplication
-        MusicViewModel.Factory(
+        com.otium.audio.ui.viewmodel.MusicViewModelFactory(
             repository = app.repository,
             musicController = app.musicController,
             equalizerController = app.equalizerController,
@@ -78,8 +77,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val uiState by viewModel.uiState.collectAsState()
-            val pendingTagWrite by viewModel.pendingTagWrite.collectAsState()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val pendingTagWrite by viewModel.pendingTagWrite.collectAsStateWithLifecycle()
 
             val tagWriteConsentLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -101,10 +100,10 @@ class MainActivity : ComponentActivity() {
 
             val activeThemePreset by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .themePreset(this@MainActivity)
-                .collectAsState()
+                .collectAsStateWithLifecycle()
             val isAdaptiveTheme by com.otium.audio.ui.theme.VisualStudiosPreferences
                 .isAdaptiveTheme(this@MainActivity)
-                .collectAsState()
+                .collectAsStateWithLifecycle()
             val activeArtUri = uiState.playbackState.currentSong?.albumArtUri ?: android.net.Uri.EMPTY
             val trackColors = com.otium.audio.ui.theme.rememberTrackColors(this@MainActivity, activeArtUri)
             val animatedAdaptiveAccent by animateColorAsState(
@@ -140,18 +139,15 @@ class MainActivity : ComponentActivity() {
                             viewModel.onPermissionGranted()
                         }
                         if (intent?.getBooleanExtra(com.otium.audio.ui.widget.OtiumAppWidgetProvider.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+                            intent?.removeExtra(com.otium.audio.ui.widget.OtiumAppWidgetProvider.EXTRA_OPEN_NOW_PLAYING)
                             viewModel.setNowPlayingExpanded(true)
                         }
                         kotlinx.coroutines.delay(2500L)
                         com.otium.audio.data.update.UpdateManager.checkForUpdates(this@MainActivity, force = false)
                     }
 
-                    val managedBannerUpdate by com.otium.audio.data.update.UpdateManager.bannerUpdate.collectAsState()
-                    val effectiveUiState = if (managedBannerUpdate != null && uiState.availableUpdate == null) {
-                        uiState.copy(availableUpdate = managedBannerUpdate)
-                    } else {
-                        uiState
-                    }
+                    val managedBannerUpdate by com.otium.audio.data.update.UpdateManager.bannerUpdate.collectAsStateWithLifecycle()
+                    val effectiveUiState = uiState.copy(availableUpdate = managedBannerUpdate)
 
                     val playbackActions = remember(viewModel) {
                         PlaybackActions(
@@ -233,7 +229,6 @@ class MainActivity : ComponentActivity() {
                             onDismissTagEditor = { viewModel.openTagEditor(null) },
                             onDismissUpdate = {
                                 com.otium.audio.data.update.UpdateManager.dismissBanner()
-                                viewModel.dismissUpdate()
                             },
                             onRescanLibrary = viewModel::rescanLibrary,
                             onSortOrderChanged = viewModel::setSortOrder,
@@ -273,65 +268,68 @@ class MainActivity : ComponentActivity() {
                                     onBatchDeleteClick = { songsToDelete = it }
                                 )
 
-                        if (songForOptions != null) {
+                        val activeOptionsSong = songForOptions
+                        if (activeOptionsSong != null) {
+                            val activePlaylist = uiState.selectedPlaylist
                             SongOptionsBottomSheet(
-                                song = songForOptions!!,
+                                song = activeOptionsSong,
                                 onPlayNext = {
-                                    viewModel.playNext(songForOptions!!)
+                                    viewModel.playNext(activeOptionsSong)
                                     songForOptions = null
                                 },
                                 onAddToQueue = {
-                                    viewModel.addToQueue(songForOptions!!)
+                                    viewModel.addToQueue(activeOptionsSong)
                                     songForOptions = null
                                 },
                                 onAddToPlaylistClick = {
-                                    songForPlaylistPicker = songForOptions
+                                    songForPlaylistPicker = activeOptionsSong
                                     songForOptions = null
                                 },
                                 onEditTagClick = {
-                                    viewModel.openTagEditor(songForOptions!!)
+                                    viewModel.openTagEditor(activeOptionsSong)
                                     songForOptions = null
                                 },
                                 onDeleteClick = {
-                                    songToDelete = songForOptions
+                                    songToDelete = activeOptionsSong
                                     songForOptions = null
                                 },
                                 onShowDetailsClick = {
-                                    songForDetails = songForOptions
+                                    songForDetails = activeOptionsSong
                                     songForOptions = null
                                 },
-                                playlistName = uiState.selectedPlaylist?.name,
-                                onRemoveFromPlaylistClick = if (uiState.selectedPlaylist != null) {
-                                    val plId = uiState.selectedPlaylist!!.playlistId
-                                    val sId = songForOptions!!.id
+                                playlistName = activePlaylist?.name,
+                                onRemoveFromPlaylistClick = if (activePlaylist != null) {
+                                    val plId = activePlaylist.playlistId
+                                    val sId = activeOptionsSong.id
                                     { viewModel.removeSongFromPlaylist(plId, sId) }
                                 } else null,
                                 onSelectMultipleClick = {
-                                    val targetId = songForOptions?.id
                                     songForOptions = null
-                                    viewModel.startSelectionMode(targetId)
+                                    viewModel.startSelectionMode(activeOptionsSong.id)
                                 },
                                 onDismiss = { songForOptions = null }
                             )
                         }
 
-                        if (songForDetails != null) {
+                        val activeDetailsSong = songForDetails
+                        if (activeDetailsSong != null) {
                             TrackDetailsBottomSheet(
-                                song = songForDetails!!,
+                                song = activeDetailsSong,
                                 onDismiss = { songForDetails = null }
                             )
                         }
 
-                        if (songForPlaylistPicker != null) {
+                        val activePickerSong = songForPlaylistPicker
+                        if (activePickerSong != null) {
                             PlaylistPickerBottomSheet(
                                 playlists = uiState.playlists,
-                                songTitle = songForPlaylistPicker!!.displayTitle,
+                                songTitle = activePickerSong.displayTitle,
                                 onSelectPlaylist = { playlist ->
-                                    viewModel.addSongToPlaylist(playlist.playlistId, songForPlaylistPicker!!.id)
+                                    viewModel.addSongToPlaylist(playlist.playlistId, activePickerSong.id)
                                     songForPlaylistPicker = null
                                 },
                                 onCreateNewPlaylistClick = {
-                                    pendingSongIdForNewPlaylist = songForPlaylistPicker?.id
+                                    pendingSongIdForNewPlaylist = activePickerSong.id
                                     songForPlaylistPicker = null
                                     showCreatePlaylistFromPicker = true
                                 },
@@ -438,7 +436,7 @@ class MainActivity : ComponentActivity() {
                             ) + fadeOut(animationSpec = tween(durationMillis = 150))
                         ) {
                             if (currentSong != null) {
-                                BackHandler {
+                                BackHandler(enabled = uiState.isNowPlayingExpanded) {
                                     viewModel.setNowPlayingExpanded(false)
                                 }
 
@@ -507,54 +505,8 @@ class MainActivity : ComponentActivity() {
         VisualizerBridge.isUiVisible = false
     }
 
-    private fun enableHighRefreshRate() {
-        try {
-            val targetDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                try {
-                    window.decorView.display ?: display
-                } catch (_: Throwable) {
-                    window.decorView.display
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            } ?: return
+    private fun enableHighRefreshRate() = DisplayRefreshRateHelper.enableHighRefreshRate(this)
 
-            val modes = targetDisplay.supportedModes ?: emptyArray()
-            val highest = modes.maxByOrNull { it.refreshRate }
-            if (highest != null && highest.refreshRate >= 85f) {
-                val lp = window.attributes
-                var changed = false
-                if (lp.preferredDisplayModeId != highest.modeId) {
-                    lp.preferredDisplayModeId = highest.modeId
-                    changed = true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (lp.preferredRefreshRate != highest.refreshRate) {
-                        lp.preferredRefreshRate = highest.refreshRate
-                        changed = true
-                    }
-                }
-                if (changed) {
-                    window.attributes = lp
-                }
-            }
-        } catch (_: Throwable) {
-            // Graceful fallback if device vendor locks display attributes
-        }
-    }
-
-    private fun hasRequiredAudioPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+    private fun hasRequiredAudioPermission(context: Context): Boolean =
+        DisplayRefreshRateHelper.hasRequiredAudioPermission(context)
 }

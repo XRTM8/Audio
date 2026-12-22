@@ -54,7 +54,7 @@ object UpdateInstaller {
         onProgress: (Int) -> Unit
     ): File? =
         withContext(Dispatchers.IO) {
-            if (!isAllowedDownloadHost(url) || expectedSha256.isNullOrBlank()) return@withContext null
+            if (!UpdateChecker.isAllowedDownloadHost(url) || expectedSha256.isNullOrBlank()) return@withContext null
             val directory = File(context.cacheDir, "updates").apply { mkdirs() }
             directory.listFiles()?.forEach { it.delete() }
             val target = File(directory, "otium-update.apk")
@@ -69,14 +69,6 @@ object UpdateInstaller {
             target
         }
 
-    private fun isAllowedDownloadHost(url: String): Boolean {
-        if (!url.startsWith("https://")) return false
-        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
-        return host == "github.com" ||
-            host.endsWith(".github.com") ||
-            host.endsWith(".githubusercontent.com")
-    }
-
     private fun fetch(initialUrl: String, target: File, onProgress: (Int) -> Unit): String? {
         var currentUrl = initialUrl
         var redirects = 0
@@ -86,7 +78,7 @@ object UpdateInstaller {
 
         try {
             while (redirects < maxRedirects) {
-                if (!isAllowedDownloadHost(currentUrl)) return null
+                if (!UpdateChecker.isAllowedDownloadHost(currentUrl)) return null
                 connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 15_000

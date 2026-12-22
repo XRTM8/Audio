@@ -22,7 +22,8 @@ import kotlinx.coroutines.launch
 
 class MusicController(
     private val context: Context,
-    private val coroutineScope: CoroutineScope
+    private val coroutineScope: CoroutineScope,
+    private val gainCoordinator: PlaybackGainCoordinator? = null
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -265,19 +266,11 @@ class MusicController(
     private fun startProgressTracker() {
         progressTrackingJob?.cancel()
         progressTrackingJob = coroutineScope.launch(Dispatchers.Main) {
-            var ticks = 0
             while (isActive) {
                 val controller = mediaController
                 if (controller != null && controller.isPlaying) {
-                    val pos = controller.currentPosition.coerceAtLeast(0L)
-                    _position.value = pos
-                    if (ticks % POSITION_SAVE_TICKS == 0) {
-                        coroutineScope.launch(Dispatchers.IO) {
-                            persistence.savePosition(pos)
-                        }
-                    }
+                    _position.value = controller.currentPosition.coerceAtLeast(0L)
                 }
-                ticks++
                 delay(250L)
             }
         }
@@ -383,6 +376,15 @@ class MusicController(
         }
     }
 
+    private fun applyTransportFade(factor: Float) {
+        val clamped = factor.coerceIn(0f, 1f)
+        if (gainCoordinator != null) {
+            gainCoordinator.setTransportFadeFactor(clamped)
+        } else {
+            mediaController?.volume = clamped
+        }
+    }
+
     fun togglePlayPause() {
         val controller = mediaController ?: return
         val willPlay = !controller.isPlaying
@@ -390,29 +392,29 @@ class MusicController(
 
         if (willPlay) {
             _playbackState.update { it.copy(isPlaying = true) }
-            controller.volume = 0.0f
+            applyTransportFade(0.0f)
             controller.play()
             fadeJob = coroutineScope.launch(Dispatchers.Main) {
                 val steps = 8
                 val stepDelay = 15L // 120ms total
                 for (i in 1..steps) {
                     delay(stepDelay)
-                    controller.volume = i / steps.toFloat()
+                    applyTransportFade(i / steps.toFloat())
                 }
-                controller.volume = 1.0f
+                applyTransportFade(1.0f)
             }
         } else {
             _playbackState.update { it.copy(isPlaying = false) }
             fadeJob = coroutineScope.launch(Dispatchers.Main) {
                 val steps = 8
                 val stepDelay = 15L // 120ms total
-                val startVol = controller.volume
+                val startVol = gainCoordinator?.effectiveGain?.value ?: controller.volume
                 for (i in (steps - 1) downTo 0) {
                     delay(stepDelay)
-                    controller.volume = (i / steps.toFloat()) * startVol
+                    applyTransportFade((i / steps.toFloat()) * startVol)
                 }
                 controller.pause()
-                controller.volume = 1.0f
+                applyTransportFade(1.0f)
             }
         }
     }
@@ -442,14 +444,14 @@ class MusicController(
                 val stepDelay = halfDurationMs / steps
                 for (i in (steps - 1) downTo 0) {
                     delay(stepDelay)
-                    controller.volume = (i / steps.toFloat())
+                    applyTransportFade(i / steps.toFloat())
                 }
                 executeSkipNext()
                 for (i in 1..steps) {
                     delay(stepDelay)
-                    controller.volume = (i / steps.toFloat())
+                    applyTransportFade(i / steps.toFloat())
                 }
-                controller.volume = 1.0f
+                applyTransportFade(1.0f)
             }
         } else {
             executeSkipNext()
@@ -566,7 +568,12 @@ class MusicController(
 
     /** Sleep timer and micro fades only. Gain belongs to the DSP, not to the player. */
     fun setVolume(volume: Float) {
-        mediaController?.volume = volume.coerceIn(0f, 1f)
+        val clamped = volume.coerceIn(0f, 1f)
+        if (gainCoordinator != null) {
+            gainCoordinator.setSleepTimerFactor(clamped)
+        } else {
+            mediaController?.volume = clamped
+        }
     }
 
     fun setSkipSilence(enabled: Boolean) {
@@ -726,8 +733,6 @@ class MusicController(
 
     private companion object {
         const val IPC_BATCH_SIZE = 60
-        /** 250 ms per tick (4 ticks/sec), so 40 ticks is exactly 10 seconds of continuous playback before saving to disk. */
-        const val POSITION_SAVE_TICKS = 40
     }
 
     fun release() {

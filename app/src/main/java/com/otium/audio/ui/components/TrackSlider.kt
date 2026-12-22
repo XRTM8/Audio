@@ -39,7 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,68 +84,7 @@ import kotlin.math.roundToInt
  * - نواة معدنية داكنة دقيقة (Center Detent Core) مستوحاة من أجهزة الاستوديو الاحترافية
  * - استجابة حركية ونبضية فورية أثناء اللمس والسحب
  */
-@Composable
-fun PlayerScrubberThumb(
-    isDragging: Boolean,
-    currentSize: Dp,
-    modifier: Modifier = Modifier
-) {
-    val shadowElevation by animateDpAsState(
-        targetValue = if (isDragging) 8.dp else 2.5.dp,
-        animationSpec = tween(120),
-        label = "thumb_shadow"
-    )
-
-    val coreSize by animateDpAsState(
-        targetValue = if (isDragging) 4.5.dp else 2.5.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "thumb_core_size"
-    )
-
-    val haloAlpha by animateFloatAsState(
-        targetValue = if (isDragging) 0.35f else 0.12f,
-        animationSpec = tween(120),
-        label = "thumb_halo_alpha"
-    )
-
-    val isDark = LocalOtiumColors.current.isDark
-    val thumbBg = if (isDark) Color.White else Color(0xFF101217)
-    val coreBg = if (isDark) Color(0xFF14141A) else Color.White
-    val rimColor = if (isDark) Color(0x28000000) else Color(0x28FFFFFF)
-
-    Box(
-        modifier = modifier
-            .size(currentSize)
-            .shadow(
-                elevation = shadowElevation,
-                shape = CircleShape,
-                spotColor = Color(0x99000000),
-                ambientColor = Color(0x40000000)
-            )
-            .clip(CircleShape)
-            .background(thumbBg)
-            .border(1.dp, rimColor, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        // Specular outer ring highlight
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(0.75.dp, thumbBg.copy(alpha = haloAlpha), CircleShape)
-        )
-
-        // Precision studio core dot (Tactile hardware detent indicator)
-        Box(
-            modifier = Modifier
-                .size(coreSize)
-                .clip(CircleShape)
-                .background(coreBg)
-        )
-    }
-}
+// PlayerScrubberThumb and formatDuration live in TrackSliderThumb.kt
 
 /**
  * Precision Studio Seekbar (شريط التقدم الاحترافي داخل المشغل الرئيسي).
@@ -168,7 +107,7 @@ fun TrackSlider(
     activeColor: Color? = null
 ) {
     val haptic = LocalHapticFeedback.current
-    val position by positionFlow.collectAsState()
+    val position by positionFlow.collectAsStateWithLifecycle()
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
 
@@ -553,13 +492,4 @@ fun TrackSlider(
             }
         }
     }
-}
-
-private fun formatDuration(durationMs: Long): String {
-    val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000).toInt()
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val minStr = if (minutes < 10) "0$minutes" else minutes.toString()
-    val secStr = if (seconds < 10) "0$seconds" else seconds.toString()
-    return "$minStr:$secStr"
 }

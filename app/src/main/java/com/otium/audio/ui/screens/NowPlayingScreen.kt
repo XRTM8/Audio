@@ -141,7 +141,7 @@ import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.otium.audio.audio.dsp.AudioMetadataHelper
 import com.otium.audio.data.lyrics.LyricsLoadState
 import com.otium.audio.data.lyrics.LyricsRepository
@@ -388,6 +388,7 @@ fun NowPlayingScreen(
     }
 
     val dragY = remember { Animatable(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
 
     val playlist = remember(queue, song) {
         if (queue.isNotEmpty()) queue else listOf(song)
@@ -471,24 +472,34 @@ fun NowPlayingScreen(
     }
     val dismissThreshold = with(density) { 68.dp.toPx() }
 
-    // Always reset drag offset clean to 0 when entering composition or when song changes
-    LaunchedEffect(Unit) {
-        dragY.snapTo(0f)
+    // Reset dismiss guard and drag offset whenever the sheet becomes visible again
+    // (including when reopened mid-exit animation before leaving composition).
+    val visState = com.otium.audio.ui.theme.LocalAnimatedVisibilityScope.current?.transition?.targetState
+    LaunchedEffect(visState) {
+        if (visState == null || visState == androidx.compose.animation.EnterExitState.Visible) {
+            isDismissing = false
+            dragY.snapTo(0f)
+        }
     }
 
     LaunchedEffect(song.id) {
-        runCatching { dragY.snapTo(0f) }
+        if (!isDismissing) {
+            runCatching { dragY.snapTo(0f) }
+        }
         if (currentTrackIndex in playlist.indices && pagerState.currentPage != currentTrackIndex) {
             runCatching { pagerState.scrollToPage(currentTrackIndex) }
         }
     }
 
     fun triggerDismiss() {
+        if (isDismissing) return
+        isDismissing = true
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onCollapse()
     }
 
     val verticalDraggableState = rememberDraggableState { delta ->
+        if (isDismissing) return@rememberDraggableState
         val newY = (dragY.value + delta).coerceAtLeast(0f)
         scope.launch { dragY.snapTo(newY) }
     }
@@ -500,14 +511,15 @@ fun NowPlayingScreen(
                 translationY = dragY.value
             }
             .draggable(
+                enabled = !isDismissing,
                 state = verticalDraggableState,
                 orientation = Orientation.Vertical,
                 onDragStopped = { velocity ->
+                    if (isDismissing) return@draggable
                     if (dragY.value > dismissThreshold || velocity > 750f) {
+                        // Do NOT snap dragY back to 0 during exit — that caused the
+                        // sheet to visually jump back open before sliding shut.
                         triggerDismiss()
-                        scope.launch {
-                            dragY.snapTo(0f)
-                        }
                     } else {
                         scope.launch {
                             dragY.animateTo(
@@ -601,416 +613,50 @@ fun NowPlayingScreen(
                 )
 
                 // ── Cinematic Artwork HorizontalPager Carousel ───────────────
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = showLyrics,
-                        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                        label = "art_lyrics"
-                    ) { isLyricsMode ->
-                        if (isLyricsMode) {
-                            val currentLyrics = (lyricsState as? LyricsLoadState.Loaded)?.lyrics ?: TrackLyrics()
-                            val isLyricsLoading = lyricsState is LyricsLoadState.Loading
-                            Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-                                LyricsSheet(
-                                    lyrics = currentLyrics,
-                                    positionFlow = positionFlow,
-                                    onSeekTo = onSeekTo,
-                                    activeColor = animatedVibrant,
-                                    isLoading = isLyricsLoading,
-                                    songTitle = song.displayTitle,
-                                    artistName = song.artist,
-                                    onShareLyric = { quote ->
-                                        com.otium.audio.data.lyrics.LyricCardExporter.shareLyricCard(
-                                            context = context,
-                                            quote = quote,
-                                            songTitle = song.displayTitle,
-                                            artistName = song.artist,
-                                            accentArgb = animatedVibrant.toArgb()
-                                        )
-                                    }
-                                )
-                            }
-                        } else {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                HorizontalPager(
-                                    state = pagerState,
-                                    userScrollEnabled = playlist.size > 1,
-                                    flingBehavior = fastSnapFlingBehavior,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight(),
-                                    contentPadding = PaddingValues(horizontal = 28.dp),
-                                    pageSpacing = 14.dp,
-                                    beyondViewportPageCount = 1,
-                                    key = { page ->
-                                        if (page in playlist.indices) "${playlist[page].id}_$page" else "$page"
-                                    }
-                                ) { page ->
-                                    val pageSong = playlist.getOrElse(page) { song }
-
-                                    val pageCoverRequest = remember(pageSong.albumArtUri) {
-                                        ImageRequest.Builder(context)
-                                            .data(pageSong.albumArtUri)
-                                            .size(384, 384)
-                                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                                            .allowHardware(true)
-                                            .crossfade(false)
-                                            .memoryCachePolicy(CachePolicy.ENABLED)
-                                            .diskCachePolicy(CachePolicy.ENABLED)
-                                            .build()
-                                    }
-
-                                    BoxWithConstraints(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                // Dynamic carousel depth + playback state breathing spring
-                                                val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                                val pageOffset = rawOffset.absoluteValue
-                                                val pageScale = (1f - (pageOffset * 0.10f)).coerceIn(0.88f, 1f)
-                                                val activeArtScale = if (page == pagerState.currentPage) playStateArtScale else 0.88f
-                                                scaleX = pageScale * activeArtScale
-                                                scaleY = pageScale * activeArtScale
-                                                alpha = (1f - (pageOffset * 0.35f)).coerceIn(0.60f, 1f)
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val squareSize = minOf(maxWidth, maxHeight) * 0.94f
-                                        // Hardware-accelerated GPU ambient halo glow (zero recompositions during swipe)
-                                        Box(
-                                            modifier = Modifier
-                                                .size(squareSize)
-                                                .scale(1.22f)
-                                                .graphicsLayer {
-                                                    val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                                    val pageOffset = rawOffset.absoluteValue
-                                                    val proximity = (1f - pageOffset * 2.5f).coerceIn(0f, 1f)
-                                                    val h = if (isPlaying) haloState.value else 0.12f
-                                                    alpha = proximity * h * (if (isPlaying) 0.85f else 0.20f)
-                                                }
-                                                .background(
-                                                    brush = haloBrush,
-                                                    shape = CircleShape
-                                                )
-                                        )
-
-                                        val artShape = when (deckStyle) {
-                                            PlayerDeckStyle.VINYL -> CircleShape
-                                            PlayerDeckStyle.POSTER -> RoundedCornerShape(22.dp)
-                                            PlayerDeckStyle.CARD -> RoundedCornerShape(22.dp)
-                                        }
-                                        val isCurrentPage = page == pagerState.currentPage
-                                        Box(
-                                            modifier = Modifier
-                                                .then(
-                                                    if (isCurrentPage) Modifier.sharedArtwork("artwork_${pageSong.id}")
-                                                    else Modifier
-                                                )
-                                                .then(
-                                                    if (deckStyle == PlayerDeckStyle.POSTER) {
-                                                        Modifier.fillMaxWidth().fillMaxHeight(0.96f)
-                                                    } else {
-                                                        Modifier.size(squareSize)
-                                                    }
-                                                )
-                                                .graphicsLayer {
-                                                    if (isVinylMode && page == pagerState.currentPage) {
-                                                        rotationZ = vinylRotation.value
-                                                    }
-                                                }
-                                                .shadow(
-                                                    elevation = if (page == pagerState.currentPage) artShadowElevation else 6.dp,
-                                                    shape = artShape,
-                                                    ambientColor = animatedVibrant.copy(alpha = 0.35f),
-                                                    spotColor = Color.Black.copy(alpha = 0.45f)
-                                                )
-                                                .clip(artShape)
-                                                .background(if (isVinylMode) Color(0xFF0D0D11) else DarkSurfaceVariant)
-                                                .combinedClickable(
-                                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                                    indication = null,
-                                                    onClick = {},
-                                                    onDoubleClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        deckStyle = when (deckStyle) {
-                                                            PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
-                                                            PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
-                                                            PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
-                                                        }
-                                                    }
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isVinylMode) {
-                                                // True grooved vinyl platter with centered 56% record label
-                                                Box(
-                                                    modifier = Modifier
-                                                        .matchParentSize()
-                                                        .background(
-                                                            Brush.radialGradient(
-                                                                colors = listOf(
-                                                                    Color(0xFF1A1A20),
-                                                                    Color(0xFF0A0A0D),
-                                                                    Color(0xFF16161B),
-                                                                    Color(0xFF08080A)
-                                                                )
-                                                            )
-                                                        )
-                                                        .border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(squareSize * 0.78f)
-                                                        .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(squareSize * 0.56f)
-                                                        .clip(CircleShape)
-                                                        .border(1.5.dp, animatedVibrant.copy(alpha = 0.45f), CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    AsyncImage(
-                                                        model = pageCoverRequest,
-                                                        contentDescription = pageSong.title,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.matchParentSize()
-                                                    )
-                                                }
-                                                // Sleek tiny metallic center spindle
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(12.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xFF141418))
-                                                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
-                                                )
-                                            } else {
-                                                AudiophileVinylCover()
-
-                                                AsyncImage(
-                                                    model = pageCoverRequest,
-                                                    contentDescription = pageSong.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.matchParentSize()
-                                                )
-
-                                                if (deckStyle == PlayerDeckStyle.POSTER) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .matchParentSize()
-                                                            .background(
-                                                                Brush.verticalGradient(
-                                                                    colors = listOf(
-                                                                        Color.Transparent,
-                                                                        Color.Transparent,
-                                                                        Color.Black.copy(alpha = 0.32f)
-                                                                    )
-                                                                )
-                                                            )
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // Animated Turntable Tonearm in VINYL mode
-                                        if (isVinylMode && isCurrentPage) {
-                                            val tonearmAngle by animateFloatAsState(
-                                                targetValue = if (isPlaying) 4f else -22f,
-                                                animationSpec = com.otium.audio.ui.theme.OtiumMotion.ArtworkSpring,
-                                                label = "tonearm_angle"
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 6.dp, end = 12.dp)
-                                                    .graphicsLayer {
-                                                        rotationZ = tonearmAngle
-                                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.1f)
-                                                    },
-                                                contentAlignment = Alignment.TopCenter
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(16.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xFF26262E))
-                                                        .border(1.2.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .padding(top = 12.dp)
-                                                        .size(width = 3.5.dp, height = 74.dp)
-                                                        .clip(RoundedCornerShape(2.dp))
-                                                        .background(Color.White.copy(alpha = 0.72f))
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ── Track Title & Artist Information with Crossfade ─────────
-                val activeDisplaySong = song
-                val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-
-                AnimatedContent(
-                    targetState = activeDisplaySong,
-                    transitionSpec = {
-                        if (targetState.id != initialState.id) {
-                            val dir = if (isRtl) -1 else 1
-                            (slideInHorizontally(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                initialOffsetX = { fullWidth -> dir * fullWidth / 5 }
-                            ) + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                targetOffsetX = { fullWidth -> -dir * fullWidth / 5 }
-                            ) + fadeOut(tween(160)))
-                        } else {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
+                NowPlayingArtworkDeck(
+                    context = context,
+                    song = song,
+                    playlist = playlist,
+                    pagerState = pagerState,
+                    fastSnapFlingBehavior = fastSnapFlingBehavior,
+                    showLyrics = showLyrics,
+                    lyricsState = lyricsState,
+                    positionFlow = positionFlow,
+                    isPlaying = isPlaying,
+                    deckStyle = deckStyle,
+                    isVinylMode = isVinylMode,
+                    vinylRotation = vinylRotation,
+                    haloState = haloState,
+                    haloBrush = haloBrush,
+                    animatedVibrant = animatedVibrant,
+                    playStateArtScale = playStateArtScale,
+                    artShadowElevation = artShadowElevation,
+                    haptic = haptic,
+                    onSeekTo = onSeekTo,
+                    onCycleDeckStyle = {
+                        deckStyle = when (deckStyle) {
+                            PlayerDeckStyle.CARD -> PlayerDeckStyle.VINYL
+                            PlayerDeckStyle.VINYL -> PlayerDeckStyle.POSTER
+                            PlayerDeckStyle.POSTER -> PlayerDeckStyle.CARD
                         }
                     },
-                    label = "track_title_crossfade"
-                ) { targetSong ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            text = targetSong.displayTitle,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                                textDirection = TextDirection.ContentOrLtr
-                            ),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee()
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = buildString {
-                                val cleanArtist = targetSong.artist.replace(Regex("[\\p{C}\\p{Z}]+"), " ").trim()
-                                val cleanAlbum = targetSong.album.replace(Regex("[\\p{C}\\p{Z}]+"), " ").trim()
+                    modifier = Modifier.weight(1f)
+                )
 
-                                fun norm(s: String) = s.replace(Regex("[\\p{C}\\p{Z}|\\-_]+"), "").lowercase()
-                                val isSame = norm(cleanArtist).isNotBlank() && norm(cleanArtist) == norm(cleanAlbum)
-
-                                val unknownArtistLabel = stringResource(R.string.unknown_artist)
-                                append(if (cleanArtist.isNotBlank()) cleanArtist else unknownArtistLabel)
-                                if (cleanAlbum.isNotBlank() &&
-                                    !cleanAlbum.equals("<unknown>", ignoreCase = true) &&
-                                    !cleanAlbum.equals("unknown", ignoreCase = true) &&
-                                    !isSame
-                                ) {
-                                    append("  •  ")
-                                    append(cleanAlbum)
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                textDirection = TextDirection.ContentOrLtr,
-                                fontSize = 13.5.sp
-                            ),
-                            color = TextSecondary,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee()
-                        )
-
-                        val rawSpecs = audioSpecs ?: ""
-                        val displaySpecs = rawSpecs
-                            .removePrefix("${targetSong.audioFormatBadge} • ")
-                            .removePrefix("${targetSong.audioFormatBadge} · ")
-                            .trim()
-                        val isLosslessOrHiRes = remember(targetSong, audioSpecs) {
-                            val badge = targetSong.audioFormatBadge.uppercase()
-                            val spec = (audioSpecs ?: "").uppercase()
-                            val isLossy = badge in listOf("MP3", "MPEG", "AAC", "OGG", "OPUS", "M4A") ||
-                                spec.contains("MPEG") || spec.contains("MP3") || spec.contains("AAC") || spec.contains("VORBIS")
-                            val isLosslessCodec = badge in listOf("FLAC", "WAV", "ALAC", "AIFF", "DSD") ||
-                                spec.contains("FLAC") || spec.contains("WAV") || spec.contains("DSD") || spec.contains("ALAC")
-                            val isHiResRate = spec.contains("96.0") || spec.contains("192.0") || spec.contains("88.2") ||
-                                spec.contains("176.4") || spec.contains("384.0") || spec.contains("24-BIT") || spec.contains("32-BIT")
-
-                            !isLossy && (isLosslessCodec || isHiResRate)
-                        }
-                        val isHqAudio = remember(targetSong, audioSpecs, isLosslessOrHiRes) {
-                            if (isLosslessOrHiRes) false
-                            else {
-                                val spec = (audioSpecs ?: "").uppercase()
-                                spec.contains("320") || (targetSong.durationMs > 0 && (targetSong.size * 8000L / targetSong.durationMs) >= 300_000L)
-                            }
-                        }
-
-                        if (displaySpecs.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(DarkSurfaceContainer.copy(alpha = 0.90f))
-                                    .border(0.5.dp, DarkCardBorder.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                    .clickable { showAudioInspector = true }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Headphones,
-                                    contentDescription = null,
-                                    tint = AccentGold,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = displaySpecs,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 0.4.sp
-                                    ),
-                                    color = AccentGold.copy(alpha = 0.95f)
-                                )
-                                if (isLosslessOrHiRes) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(AccentGold.copy(alpha = 0.16f))
-                                            .border(0.75.dp, DarkCardBorder, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = song.audioFormatBadge,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.6.sp
-                                            ),
-                                            color = AccentGold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                // ── Track Title & Artist Information with Crossfade ─────────
+                NowPlayingTrackInfo(
+                    song = song,
+                    audioSpecs = audioSpecs,
+                    onOpenInspector = { showAudioInspector = true }
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // ── Track Precision Slider ──────────────────────────────────
-                val waveformPeaks = waveformPeaksFlow?.collectAsState()?.value
+                val waveformPeaks = waveformPeaksFlow?.collectAsStateWithLifecycle()?.value
                 val useSquiggly by com.otium.audio.ui.theme.VisualStudiosPreferences
                     .isSquigglyScrubber(context)
-                    .collectAsState()
+                    .collectAsStateWithLifecycle()
                 TrackSlider(
                     positionFlow = positionFlow,
                     durationMs = durationMs,
@@ -1078,130 +724,68 @@ fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // ── Clean Quick Action Bar (Queue, Lyrics, EQ, Sleep Timer) ──
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { showQueue = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = stringResource(R.string.cd_queue),
-                            tint = TextSecondary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(onClick = { showLyrics = !showLyrics }) {
-                        Icon(
-                            imageVector = Icons.Default.Lyrics,
-                            contentDescription = stringResource(R.string.cd_lyrics),
-                            tint = if (showLyrics) AccentGold else TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = { showEqualizer = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Equalizer,
-                            contentDescription = stringResource(R.string.cd_equalizer),
-                            tint = if (equalizerState.isEnabled) AccentGold else TextSecondary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(onClick = { showSleepTimer = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Bedtime,
-                            contentDescription = stringResource(R.string.cd_sleep_timer),
-                            tint = if (sleepTimerState.isActive) AccentGold else TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                NowPlayingQuickActionBar(
+                    showLyrics = showLyrics,
+                    isEqualizerEnabled = equalizerState.isEnabled,
+                    isSleepTimerActive = sleepTimerState.isActive,
+                    onOpenQueue = { showQueue = true },
+                    onToggleLyrics = { showLyrics = !showLyrics },
+                    onOpenEqualizer = { showEqualizer = true },
+                    onOpenSleepTimer = { showSleepTimer = true }
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            // ── More Actions Sheet ──────────────────────────────────────────
-            if (showMoreSheet) {
-                NowPlayingMoreSheet(
-                    context = context,
-                    showLyrics = showLyrics,
-                    playbackSpeed = playbackSpeed,
-                    sleepTimerState = sleepTimerState,
-                    queueSize = queue.size,
-                    onToggleLyrics = { showLyrics = !showLyrics },
-                    onOpenSpeedDialog = { showSpeedDialog = true },
-                    onOpenSleepTimer = { showSleepTimer = true },
-                    onOpenQueue = { showQueue = true },
-                    onEditTagClick = onEditTagClick,
-                    onDismiss = { showMoreSheet = false }
-                )
-            }
-
-            // ── Speed Dialog ────────────────────────────────────────────────
-            if (showSpeedDialog) {
-                NowPlayingSpeedDialog(
-                    playbackSpeed = playbackSpeed,
-                    onSetPlaybackSpeed = onSetPlaybackSpeed,
-                    onDismiss = { showSpeedDialog = false }
-                )
-            }
-
-            // ── Audio Inspector Dialog ─────────────────────────────────────
-            if (showAudioInspector) {
-                AudioInspectorDialog(
-                    song = song,
-                    audioSpecs = audioSpecs,
-                    onDismiss = { showAudioInspector = false }
-                )
-            }
-
-            // ── Equalizer Sheet ─────────────────────────────────────────────
-            if (showEqualizer) {
-                EqualizerSheet(
-                    state = equalizerState,
-                    isPlaying = isPlaying,
-                    onToggleEnabled = onToggleEqualizer,
-                    onBandLevelChange = onEqualizerBandChange,
-                    onBassBoostChange = onBassBoostChange,
-                    onVirtualizerChange = onVirtualizerChange,
-                    onPresetSelected = onEqualizerPresetSelected,
-                    onPreAmpChange = onPreAmpChange,
-                    onAutoPreAmpToggle = onToggleAutoPreAmp,
-                    onReverbChange = onReverbChange,
-                    onReverbPresetChange = onReverbPresetChange,
-                    onChorusChange = onChorusChange,
-                    onClarityChange = onClarityChange,
-                    onToggleCrossfeed = onToggleCrossfeed,
-                    onDismiss = { showEqualizer = false }
-                )
-            }
-
-            // ── Queue Sheet ─────────────────────────────────────────────────
-            if (showQueue) {
-                QueueSheet(
-                    queue = queue,
-                    currentSong = song,
-                    onPlayTrackAt = onPlayQueueIndex,
-                    onRemoveTrackAt = onRemoveQueueItem,
-                    onMoveTrack = onMoveQueueItem,
-                    onClearQueue = onClearQueue,
-                    onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
-                    onDismiss = { showQueue = false }
-                )
-            }
-
-            // ── Sleep Timer Dialog ──────────────────────────────────────────
-            if (showSleepTimer) {
-                SleepTimerDialog(
-                    state = sleepTimerState,
-                    onStartTimer = onStartSleepTimer,
-                    onStartEndOfTrack = onStartSleepEndOfTrack,
-                    onCancelTimer = onCancelSleepTimer,
-                    onAddMinutes = onAddSleepMinutes,
-                    onDismiss = { showSleepTimer = false }
-                )
-            }
+            NowPlayingOverlaysHost(
+                context = context,
+                song = song,
+                isPlaying = isPlaying,
+                showLyrics = showLyrics,
+                playbackSpeed = playbackSpeed,
+                equalizerState = equalizerState,
+                queue = queue,
+                sleepTimerState = sleepTimerState,
+                audioSpecs = audioSpecs,
+                showMoreSheet = showMoreSheet,
+                showSpeedDialog = showSpeedDialog,
+                showAudioInspector = showAudioInspector,
+                showEqualizer = showEqualizer,
+                showQueue = showQueue,
+                showSleepTimer = showSleepTimer,
+                onDismissMore = { showMoreSheet = false },
+                onToggleLyrics = { showLyrics = !showLyrics },
+                onOpenSpeedDialog = { showSpeedDialog = true },
+                onOpenSleepTimer = { showSleepTimer = true },
+                onOpenQueue = { showQueue = true },
+                onEditTagClick = onEditTagClick,
+                onSetPlaybackSpeed = onSetPlaybackSpeed,
+                onDismissSpeed = { showSpeedDialog = false },
+                onDismissInspector = { showAudioInspector = false },
+                onToggleEqualizer = onToggleEqualizer,
+                onEqualizerBandChange = onEqualizerBandChange,
+                onBassBoostChange = onBassBoostChange,
+                onVirtualizerChange = onVirtualizerChange,
+                onEqualizerPresetSelected = onEqualizerPresetSelected,
+                onPreAmpChange = onPreAmpChange,
+                onToggleAutoPreAmp = onToggleAutoPreAmp,
+                onReverbChange = onReverbChange,
+                onReverbPresetChange = onReverbPresetChange,
+                onChorusChange = onChorusChange,
+                onClarityChange = onClarityChange,
+                onToggleCrossfeed = onToggleCrossfeed,
+                onDismissEqualizer = { showEqualizer = false },
+                onPlayQueueIndex = onPlayQueueIndex,
+                onRemoveQueueItem = onRemoveQueueItem,
+                onMoveQueueItem = onMoveQueueItem,
+                onClearQueue = onClearQueue,
+                onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+                onDismissQueue = { showQueue = false },
+                onStartSleepTimer = onStartSleepTimer,
+                onStartSleepEndOfTrack = onStartSleepEndOfTrack,
+                onCancelSleepTimer = onCancelSleepTimer,
+                onAddSleepMinutes = onAddSleepMinutes,
+                onDismissSleepTimer = { showSleepTimer = false }
+            )
         }
 }

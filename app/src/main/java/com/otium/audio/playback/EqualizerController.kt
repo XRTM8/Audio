@@ -82,7 +82,12 @@ data class EqualizerState(
             }
             val maxBandGain = bands.maxOfOrNull { it.levelDb } ?: 0f
             val bassDb = (bassBoostStrength / 1000f) * 9.0f
-            val maxGain = maxOf(0f, maxBandGain, bassDb)
+            // Conservative dynamic headroom allowance for additive DSP effects
+            val effectsHeadroomDb =
+                (clarityStrength / 100f) * 1.5f +
+                (reverbStrength / 100f) * 1.2f +
+                (chorusStrength / 100f) * 0.8f
+            val maxGain = maxOf(0f, maxBandGain, bassDb) + effectsHeadroomDb
             return if (maxGain > 0f) {
                 (basePreAmp - maxGain).coerceIn(-24f, 10f)
             } else {

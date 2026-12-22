@@ -135,49 +135,59 @@ fun Modifier.sharedArtwork(key: Any): Modifier {
  * in NowPlayingScreen without needing extra parameters down the UI tree.
  */
 object VisualStudiosPreferences {
-    private val _squigglyScrubber = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
-    private val _adaptiveTheme = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
-    private val _themePreset = kotlinx.coroutines.flow.MutableStateFlow<OtiumThemePreset?>(null)
+    @Volatile private var _squigglyScrubber: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null
+    @Volatile private var _adaptiveTheme: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null
+    @Volatile private var _themePreset: kotlinx.coroutines.flow.MutableStateFlow<OtiumThemePreset>? = null
 
-    fun isSquigglyScrubber(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<Boolean> {
-        if (_squigglyScrubber.value == null) {
-            _squigglyScrubber.value = com.otium.audio.playback.PlaybackPersistence(context).isSquigglyScrubberEnabled()
+    private fun squigglyFlow(context: android.content.Context): kotlinx.coroutines.flow.MutableStateFlow<Boolean> {
+        return _squigglyScrubber ?: synchronized(this) {
+            _squigglyScrubber ?: kotlinx.coroutines.flow.MutableStateFlow(
+                com.otium.audio.playback.PlaybackPersistence(context.applicationContext).isSquigglyScrubberEnabled()
+            ).also { _squigglyScrubber = it }
         }
-        @Suppress("UNCHECKED_CAST")
-        return _squigglyScrubber as kotlinx.coroutines.flow.StateFlow<Boolean>
     }
+
+    private fun adaptiveFlow(context: android.content.Context): kotlinx.coroutines.flow.MutableStateFlow<Boolean> {
+        return _adaptiveTheme ?: synchronized(this) {
+            _adaptiveTheme ?: kotlinx.coroutines.flow.MutableStateFlow(
+                com.otium.audio.playback.PlaybackPersistence(context.applicationContext).isAdaptiveThemeEnabled()
+            ).also { _adaptiveTheme = it }
+        }
+    }
+
+    private fun presetFlow(context: android.content.Context): kotlinx.coroutines.flow.MutableStateFlow<OtiumThemePreset> {
+        return _themePreset ?: synchronized(this) {
+            _themePreset ?: run {
+                val saved = com.otium.audio.playback.PlaybackPersistence(context.applicationContext).getThemePreset()
+                val parsed = runCatching { OtiumThemePreset.valueOf(saved) }
+                    .getOrDefault(OtiumThemePreset.OLED_STUDIO)
+                kotlinx.coroutines.flow.MutableStateFlow(parsed)
+            }.also { _themePreset = it }
+        }
+    }
+
+    fun isSquigglyScrubber(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        squigglyFlow(context)
 
     fun setSquigglyScrubber(context: android.content.Context, enabled: Boolean) {
-        com.otium.audio.playback.PlaybackPersistence(context).saveSquigglyScrubber(enabled)
-        _squigglyScrubber.value = enabled
+        com.otium.audio.playback.PlaybackPersistence(context.applicationContext).saveSquigglyScrubber(enabled)
+        squigglyFlow(context).value = enabled
     }
 
-    fun isAdaptiveTheme(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<Boolean> {
-        if (_adaptiveTheme.value == null) {
-            _adaptiveTheme.value = com.otium.audio.playback.PlaybackPersistence(context).isAdaptiveThemeEnabled()
-        }
-        @Suppress("UNCHECKED_CAST")
-        return _adaptiveTheme as kotlinx.coroutines.flow.StateFlow<Boolean>
-    }
+    fun isAdaptiveTheme(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        adaptiveFlow(context)
 
     fun setAdaptiveTheme(context: android.content.Context, enabled: Boolean) {
-        com.otium.audio.playback.PlaybackPersistence(context).saveAdaptiveTheme(enabled)
-        _adaptiveTheme.value = enabled
+        com.otium.audio.playback.PlaybackPersistence(context.applicationContext).saveAdaptiveTheme(enabled)
+        adaptiveFlow(context).value = enabled
     }
 
-    fun themePreset(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<OtiumThemePreset> {
-        if (_themePreset.value == null) {
-            val saved = com.otium.audio.playback.PlaybackPersistence(context).getThemePreset()
-            _themePreset.value = runCatching { OtiumThemePreset.valueOf(saved) }
-                .getOrDefault(OtiumThemePreset.OLED_STUDIO)
-        }
-        @Suppress("UNCHECKED_CAST")
-        return _themePreset as kotlinx.coroutines.flow.StateFlow<OtiumThemePreset>
-    }
+    fun themePreset(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<OtiumThemePreset> =
+        presetFlow(context)
 
     fun setThemePreset(context: android.content.Context, preset: OtiumThemePreset) {
-        com.otium.audio.playback.PlaybackPersistence(context).saveThemePreset(preset.name)
-        _themePreset.value = preset
+        com.otium.audio.playback.PlaybackPersistence(context.applicationContext).saveThemePreset(preset.name)
+        presetFlow(context).value = preset
     }
 }
 

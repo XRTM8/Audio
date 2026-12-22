@@ -75,6 +75,9 @@ object LrclibClient {
         }
 
         if (negativeCache.get(songId) == true) return@withContext null
+        if (!com.otium.audio.playback.PlaybackPersistence(context).isOnlineLyricsEnabled()) {
+            return@withContext null
+        }
 
         // 4. Online Fetch from LRCLIB
         var connection: HttpURLConnection? = null
@@ -96,7 +99,7 @@ object LrclibClient {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "OtiumAudio/5.3 (Android; Audiophile Player)")
+                setRequestProperty("User-Agent", "OtiumAudio/${com.otium.audio.BuildConfig.VERSION_NAME} (Android; Audiophile Player)")
                 setRequestProperty("Accept", "application/json")
             }
 

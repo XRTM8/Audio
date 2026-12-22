@@ -124,6 +124,12 @@ class PlaybackPersistence(private val context: Context) {
 
     fun getThemePreset(): String = prefs.getString(KEY_THEME_PRESET, "OLED_STUDIO") ?: "OLED_STUDIO"
 
+    fun saveOnlineLyricsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ONLINE_LYRICS, enabled).apply()
+    }
+
+    fun isOnlineLyricsEnabled(): Boolean = prefs.getBoolean(KEY_ONLINE_LYRICS, true)
+
     fun clearQueue() {
         prefs.edit().remove(KEY_IDS).remove(KEY_INDEX).remove(KEY_POSITION).apply()
     }
@@ -159,5 +165,6 @@ class PlaybackPersistence(private val context: Context) {
         const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
         const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
         const val KEY_THEME_PRESET = "theme_preset"
+        const val KEY_ONLINE_LYRICS = "online_lyrics_enabled"
     }
 }

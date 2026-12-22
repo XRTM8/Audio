@@ -285,6 +285,8 @@
     <string name="settings_disabled">Disabled</string>
     <string name="settings_resume_headset">Resume on Headset Connect</string>
     <string name="settings_resume_headset_sub">Auto-play when Bluetooth or wired headphones connect</string>
+    <string name="settings_online_lyrics">Online Lyrics Lookup</string>
+    <string name="settings_online_lyrics_sub">Fetch synced lyrics from LRCLIB when missing locally</string>
     <string name="settings_section_system">System &amp; About</string>
     <string name="settings_battery_exempt">Protected from background kill ✓</string>
     <string name="settings_battery_allow">Allow Background Execution</string>

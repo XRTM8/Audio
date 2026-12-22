@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -67,7 +67,7 @@ fun UpdateNotificationBanner(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val updateState by UpdateManager.state.collectAsState()
+    val updateState by UpdateManager.state.collectAsStateWithLifecycle()
 
     val downloadingState = updateState as? UpdateState.Downloading
     val readyState = updateState as? UpdateState.ReadyToInstall

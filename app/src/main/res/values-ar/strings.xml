@@ -285,6 +285,8 @@
     <string name="settings_disabled">معطل</string>
     <string name="settings_resume_headset">الاستئناف عند توصيل السماعات</string>
     <string name="settings_resume_headset_sub">تشغيل تلقائي عند اقتران البلوتوث أو السلك</string>
+    <string name="settings_online_lyrics">جلب الكلمات عبر الإنترنت</string>
+    <string name="settings_online_lyrics_sub">البحث عن الكلمات المتزامنة عبر LRCLIB عند عدم توفرها محليًا</string>
     <string name="settings_section_system">النظام وحول التطبيق</string>
     <string name="settings_battery_exempt">محمي من الإيقاف في الخلفية ✓</string>
     <string name="settings_battery_allow">السماح بالتشغيل في الخلفية</string>

@@ -42,4 +42,17 @@ class EqualizerStateTest {
         )
         assertEquals(2.0f, state.effectivePreAmpDb, 0.01f)
     }
+
+    @Test
+    fun `auto preamp includes headroom allowance for clarity reverb and chorus`() {
+        val state = EqualizerState(
+            isEnabled = true,
+            isAutoPreAmpEnabled = true,
+            preAmpDb = 0f,
+            clarityStrength = 100,
+            reverbStrength = 100,
+            chorusStrength = 100
+        )
+        assertEquals(-3.5f, state.effectivePreAmpDb, 0.01f)
+    }
 }

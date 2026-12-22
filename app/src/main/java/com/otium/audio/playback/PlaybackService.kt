@@ -56,11 +56,15 @@ class PlaybackService : MediaSessionService() {
     }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + serviceExceptionHandler)
     private val persistence by lazy { PlaybackPersistence(this) }
+    private val gainCoordinator: PlaybackGainCoordinator by lazy {
+        (applicationContext as OtiumApplication).gainCoordinator
+    }
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var servicePositionJob: Job? = null
     private var crossfadeJob: Job? = null
+    private var gainCollectorJob: Job? = null
     private var isRebuildingPlayer = false
 
     private fun savePlaybackSession(sync: Boolean = false) {
@@ -108,6 +112,7 @@ class PlaybackService : MediaSessionService() {
         initializePlayer()
         initializeMediaSession()
         setupNotificationProvider()
+        startGainObserver()
 
         runCatching {
             val filter = android.content.IntentFilter(Intent.ACTION_HEADSET_PLUG).apply {
@@ -233,33 +238,9 @@ class PlaybackService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     private fun setupNotificationProvider() {
-        createNotificationChannel()
-
-        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
-            .setChannelId(NOTIFICATION_CHANNEL_ID)
-            .setChannelName(R.string.playback_notification_channel_name)
-            .setNotificationId(NOTIFICATION_ID)
-            .build().apply {
-                setSmallIcon(R.drawable.ic_otium_notif)
-            }
-
-        setMediaNotificationProvider(notificationProvider)
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = android.app.NotificationChannel(
-                NOTIFICATION_CHANNEL_ID,
-                getString(R.string.playback_notification_channel_name),
-                android.app.NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Otium Audio playback controls"
-                setShowBadge(false)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            }
-            val manager = getSystemService(android.app.NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
-        }
+        setMediaNotificationProvider(
+            PlaybackNotificationHelper.buildNotificationProvider(this, NOTIFICATION_CHANNEL_ID, NOTIFICATION_ID)
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -283,26 +264,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun ensureForegroundForWidgetStart() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                createNotificationChannel()
-                val notification = androidx.core.app.NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_otium_notif)
-                    .setContentTitle(getString(R.string.app_name))
-                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
-                    .setSilent(true)
-                    .build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-            }
-        }
+        PlaybackNotificationHelper.ensureForegroundForWidgetStart(this, NOTIFICATION_CHANNEL_ID, NOTIFICATION_ID)
     }
 
     private fun handleWidgetAction(action: String) {
@@ -345,32 +307,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun updateWidgetState() {
-        val currentMediaItem = player.currentMediaItem
-        val song = currentMediaItem?.let { item ->
-            val metadata = item.mediaMetadata
-            com.otium.audio.data.model.Song(
-                id = item.mediaId.toLongOrNull() ?: 0L,
-                title = metadata.title?.toString() ?: "Unknown Track",
-                artist = metadata.artist?.toString() ?: "Unknown Artist",
-                album = metadata.albumTitle?.toString() ?: "Unknown Album",
-                durationMs = player.duration.coerceAtLeast(0L),
-                contentUri = item.requestMetadata.mediaUri ?: android.net.Uri.EMPTY,
-                albumArtUri = metadata.artworkUri ?: android.net.Uri.EMPTY,
-                size = 0L,
-                relativePath = "",
-                dateAdded = 0L
-            )
-        }
-        val duration = player.duration.coerceAtLeast(0L)
-        val progressPercent = if (duration > 0L) {
-            ((player.currentPosition.coerceAtLeast(0L) * 100L) / duration).toInt().coerceIn(0, 100)
-        } else 0
-        com.otium.audio.ui.widget.OtiumAppWidgetProvider.updateWidget(
-            context = this,
-            song = song,
-            isPlaying = player.isPlaying,
-            progressPercent = progressPercent
-        )
+        PlaybackNotificationHelper.updateWidgetState(this, player)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -381,12 +318,27 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun startGainObserver() {
+        gainCollectorJob?.cancel()
+        gainCollectorJob = serviceScope.launch(Dispatchers.Main) {
+            gainCoordinator.effectiveGain.collect { gain ->
+                if (::player.isInitialized && !isRebuildingPlayer) {
+                    player.volume = gain
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     override fun onDestroy() {
         savePlaybackSession(sync = true)
         servicePositionJob?.cancel()
         servicePositionJob = null
         crossfadeJob?.cancel()
         crossfadeJob = null
+        gainCollectorJob?.cancel()
+        gainCollectorJob = null
+        gainCoordinator.resetAll()
         runCatching { unregisterReceiver(headsetReceiver) }
         VisualizerBridge.stopWorker()
         serviceScope.cancel()
@@ -400,43 +352,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun openSystemAudioEffectSession(audioSessionId: Int) {
-        if (audioSessionId <= 0 || audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
-        activeAudioSessionId = audioSessionId
-
-        Log.i(TAG, "Opening AudioEffect session: $audioSessionId")
-
-        // 1. Bind internal Equalizer engine
-        try {
-            (application as? com.otium.audio.OtiumApplication)?.equalizerController?.bindAudioSession(audioSessionId)
-        } catch (e: Throwable) {
-            Log.w(TAG, "Error binding internal equalizer session: ${e.message}")
-        }
-
-        // 2. Broadcast to system DSP (Dolby Atmos, Dirac, Sony Sound, etc.)
-        try {
-            val intent = Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            }
-            sendBroadcast(intent)
-        } catch (e: Throwable) {
-            Log.w(TAG, "Error broadcasting ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION", e)
+        val opened = AudioEffectSessionBridge.open(this, audioSessionId)
+        if (opened != C.AUDIO_SESSION_ID_UNSET) {
+            activeAudioSessionId = opened
         }
     }
 
     private fun closeSystemAudioEffectSession(audioSessionId: Int) {
-        if (audioSessionId <= 0 || audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
-
-        try {
-            val intent = Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-            }
-            sendBroadcast(intent)
-        } catch (e: Throwable) {
-            Log.w(TAG, "Error broadcasting ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION", e)
-        }
+        AudioEffectSessionBridge.close(this, audioSessionId)
         activeAudioSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 
@@ -505,11 +428,13 @@ class PlaybackService : MediaSessionService() {
                                 val remaining = dur - pos
                                 if (remaining in 1..cfWindowMs) {
                                     val vol = (remaining.toFloat() / cfWindowMs.toFloat()).coerceIn(0.12f, 1.0f)
-                                    player.volume = vol
-                                } else if (player.volume < 0.99f && pos > cfWindowMs) {
-                                    player.volume = 1.0f
+                                    gainCoordinator.setCrossfadeFactor(vol)
+                                } else if (pos > cfWindowMs) {
+                                    gainCoordinator.setCrossfadeFactor(1.0f)
                                 }
                             }
+                        } else {
+                            gainCoordinator.setCrossfadeFactor(1.0f)
                         }
                     }
                 }
@@ -542,13 +467,13 @@ class PlaybackService : MediaSessionService() {
                     val stepDelay = totalInMs / steps
                     for (i in 1..steps) {
                         if (!::player.isInitialized) break
-                        player.volume = (0.15f + 0.85f * (i / steps.toFloat())).coerceIn(0f, 1f)
+                        gainCoordinator.setCrossfadeFactor((0.15f + 0.85f * (i / steps.toFloat())).coerceIn(0f, 1f))
                         delay(stepDelay)
                     }
-                    if (::player.isInitialized) player.volume = 1.0f
+                    gainCoordinator.setCrossfadeFactor(1.0f)
                 }
-            } else if (::player.isInitialized && player.volume < 1.0f) {
-                player.volume = 1.0f
+            } else {
+                gainCoordinator.setCrossfadeFactor(1.0f)
             }
             val currentId = player.audioSessionId
             if (currentId > 0 && currentId != C.AUDIO_SESSION_ID_UNSET && currentId != activeAudioSessionId) {

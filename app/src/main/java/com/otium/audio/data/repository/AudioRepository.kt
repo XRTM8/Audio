@@ -67,4 +67,7 @@ interface AudioRepository {
     /** Theme Preference (Dark AMOLED vs Studio Light) */
     fun isDarkMode(): Boolean
     fun setDarkMode(enabled: Boolean)
+
+    /** Releases background observer threads and executors. */
+    fun release() {}
 }

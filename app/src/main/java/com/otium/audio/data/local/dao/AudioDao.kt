@@ -136,6 +136,19 @@ interface AudioDao {
 
     // --- Track Metadata & Waveform Cache -----------------------------------
 
+    data class TrackMetadataSummary(
+        val songId: Long,
+        val dateModified: Long,
+        val sampleRate: Int,
+        val bitrate: Int,
+        val format: String,
+        val hasEmbeddedArt: Boolean,
+        val replayGainDb: Float
+    )
+
+    @Query("SELECT songId, dateModified, sampleRate, bitrate, format, hasEmbeddedArt, replayGainDb FROM tracks_metadata_cache")
+    suspend fun getAllTrackMetadataSummaries(): List<TrackMetadataSummary>
+
     @Query("SELECT * FROM tracks_metadata_cache")
     suspend fun getAllTrackMetadata(): List<TrackMetadataEntity>
 

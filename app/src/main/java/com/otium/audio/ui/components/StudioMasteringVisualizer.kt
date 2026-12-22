@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -45,7 +45,7 @@ fun StudioMasteringVisualizer(
     modifier: Modifier = Modifier,
     accentColor: Color = AccentTitaniumWhite
 ) {
-    val spectrum by VisualizerBridge.spectrumBands.collectAsState()
+    val spectrum by VisualizerBridge.spectrumBands.collectAsStateWithLifecycle()
     val smoothedBands = remember { FloatArray(16) { 0.05f } }
 
     val isDark = LocalOtiumColors.current.isDark

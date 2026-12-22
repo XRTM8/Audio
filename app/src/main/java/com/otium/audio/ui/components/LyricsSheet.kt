@@ -32,7 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import com.otium.audio.R
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -127,7 +127,7 @@ fun LyricsSheet(
         positionFlow.map { pos ->
             lyrics.findActiveIndex(pos + manualOffsetMs)
         }.distinctUntilChanged()
-    }.collectAsState(initial = lyrics.findActiveIndex(positionFlow.value + manualOffsetMs))
+    }.collectAsStateWithLifecycle(initialValue = lyrics.findActiveIndex(positionFlow.value + manualOffsetMs))
 
     val listState = rememberLazyListState()
 

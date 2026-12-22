@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.otium.audio.BuildConfig
 import com.otium.audio.data.local.entity.PlaylistEntity
 import com.otium.audio.data.model.AudioAlbum
 import com.otium.audio.data.model.AudioArtist
@@ -16,14 +15,12 @@ import com.otium.audio.data.model.Song
 import com.otium.audio.data.model.SortOrder
 import com.otium.audio.data.repository.AudioRepository
 import com.otium.audio.data.repository.TagUpdateResult
-import com.otium.audio.data.update.UpdateChecker
 import com.otium.audio.playback.EqualizerController
 import com.otium.audio.playback.MusicController
 import com.otium.audio.playback.SleepTimerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -119,7 +116,6 @@ class MusicViewModel(
         observeSleepTimer()
         observeSearch()
         observeScanningState()
-        checkForUpdates()
     }
 
     // --- Library -----------------------------------------------------------
@@ -279,17 +275,6 @@ class MusicViewModel(
             }
         }
     }
-
-    fun checkForUpdates() {
-        viewModelScope.launch {
-            delay(UPDATE_CHECK_DELAY_MS)
-            UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)?.let { update ->
-                _uiState.update { it.copy(availableUpdate = update) }
-            }
-        }
-    }
-
-    fun dismissUpdate() = _uiState.update { it.copy(availableUpdate = null) }
 
     // --- Navigation --------------------------------------------------------
 
@@ -617,37 +602,8 @@ class MusicViewModel(
         val forgottenGems: List<Song> = emptyList()
     )
 
-    class Factory(
-        private val repository: AudioRepository,
-        private val musicController: MusicController,
-        private val equalizerController: EqualizerController,
-        private val sleepTimerController: SleepTimerController,
-        private val initialHasPermission: Boolean = false
-    ) : ViewModelProvider.Factory {
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-            require(modelClass.isAssignableFrom(MusicViewModel::class.java)) {
-                "Unknown ViewModel class: ${modelClass.name}"
-            }
-            return MusicViewModel(
-                repository,
-                musicController,
-                equalizerController,
-                sleepTimerController,
-                initialHasPermission,
-                extras.createSavedStateHandle()
-            ) as T
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            MusicViewModel(repository, musicController, equalizerController, sleepTimerController, initialHasPermission) as T
-    }
-
     private companion object {
-        const val SEARCH_DEBOUNCE_MS = 60L
+        const val SEARCH_DEBOUNCE_MS = 120L
         const val MOST_PLAYED_LIMIT = 50
-        const val UPDATE_CHECK_DELAY_MS = 3_000L
     }
 }

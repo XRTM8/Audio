@@ -8,9 +8,10 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.otium.audio.data.local.OtiumDatabase
 import com.otium.audio.data.repository.AudioRepository
-import com.otium.audio.data.repository.AudioRepositoryImpl
+import com.otium.audio.di.AppContainer
 import com.otium.audio.playback.EqualizerController
 import com.otium.audio.playback.MusicController
+import com.otium.audio.playback.PlaybackGainCoordinator
 import com.otium.audio.playback.SleepTimerController
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -46,41 +47,16 @@ class OtiumApplication : Application(), ImageLoaderFactory {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main + appExceptionHandler)
 
-    val database: OtiumDatabase by lazy {
-        OtiumDatabase.getInstance(this)
+    val container: AppContainer by lazy {
+        AppContainer(this, applicationScope)
     }
 
-    val repository: AudioRepository by lazy {
-        AudioRepositoryImpl(
-            context = applicationContext,
-            audioDao = database.audioDao()
-        )
-    }
-
-    val musicController: MusicController by lazy {
-        MusicController(
-            context = applicationContext,
-            coroutineScope = applicationScope
-        )
-    }
-
-    val equalizerController: EqualizerController by lazy {
-        EqualizerController(this)
-    }
-
-    val sleepTimerController: SleepTimerController by lazy {
-        SleepTimerController(
-            coroutineScope = applicationScope,
-            onTimerFinished = {
-                if (musicController.playbackState.value.isPlaying) {
-                    musicController.togglePlayPause()
-                }
-            },
-            onVolumeChange = { volume ->
-                musicController.setVolume(volume)
-            }
-        )
-    }
+    val database: OtiumDatabase get() = container.database
+    val repository: AudioRepository get() = container.repository
+    val gainCoordinator: PlaybackGainCoordinator get() = container.gainCoordinator
+    val musicController: MusicController get() = container.musicController
+    val equalizerController: EqualizerController get() = container.equalizerController
+    val sleepTimerController: SleepTimerController get() = container.sleepTimerController
 
     override fun onCreate() {
         super.onCreate()
@@ -102,7 +78,7 @@ class OtiumApplication : Application(), ImageLoaderFactory {
             )
         }
 
-        // Global crash guard to prevent unexpected thread crashes from terminating the app
+        // Log uncaught exceptions before delegating to the default platform handler.
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             android.util.Log.e("OtiumApplication", "Uncaught exception in thread ${thread.name}", throwable)

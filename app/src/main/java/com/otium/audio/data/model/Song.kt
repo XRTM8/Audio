@@ -30,6 +30,9 @@ data class Song(
     val normalizedSearchTarget: String by lazy(LazyThreadSafetyMode.NONE) {
         normalizeForSearchFast("$title $artist $album")
     }
+    val normalizedSearchTargetNoSpaces: String by lazy(LazyThreadSafetyMode.NONE) {
+        normalizedSearchTarget.replace(" ", "")
+    }
     companion object {
         fun normalizeForSearchFast(input: String): String {
             if (input.isEmpty()) return ""

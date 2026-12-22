@@ -9,7 +9,6 @@ import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.tanh
 
 /**
  * The whole playback chain in one processor: pre-amp, ten band equalizer, clarity enhancer,
@@ -36,10 +35,15 @@ class OtiumAudioProcessor(
     private val crossfeed = StereoCrossfeed()
 
     private var appliedGains = FloatArray(BAND_FREQUENCIES_HZ.size)
-    private var appliedBassBoost = -1
-    private var appliedVirtualizer = -1
+    private var targetGains = FloatArray(BAND_FREQUENCIES_HZ.size)
+    private var appliedBassBoost = 0f
+    private var targetBassBoost = 0f
+    private var appliedVirtualizer = 0f
+    private var targetVirtualizer = 0f
     private var bypass = true
-    private var appliedPreAmpDb = Float.NaN
+    private var appliedPreAmpDb = 0f
+    private var targetPreAmpDb = 0f
+    private var paramSmoothCoeff = 0.01f
     private var lastSyncedState: com.otium.audio.playback.EqualizerState? = null
     private var lastSpectrumTimeMs: Long = 0L
 
@@ -55,8 +59,10 @@ class OtiumAudioProcessor(
             return AudioProcessor.AudioFormat.NOT_SET
         }
 
-        appliedPreAmpDb = Float.NaN
+        // ~8ms control smoothing time constant to eliminate zipper noise on slider drags
+        paramSmoothCoeff = (1.0 - exp(-1.0 / (0.008 * sampleRateHz))).toFloat().coerceIn(0.0005f, 0.25f)
         lastSyncedState = null
+        syncFromController(immediate = true)
         rebuildFilters()
         limiter.configure(sampleRateHz)
         reverb.configure(sampleRateHz)
@@ -104,13 +110,16 @@ class OtiumAudioProcessor(
             val frames = inputSamples / channelCount
             if (channelCount == 2) {
                 for (f in 0 until frames) {
+                    if (f and 15 == 0) {
+                        stepParameterSmoothing()
+                    }
                     var left = readSample(inputBuffer, f * 2)
                     var right = readSample(inputBuffer, f * 2 + 1)
 
                     left = preAmp[0].process(left)
                     right = preAmp[1].process(right)
 
-                    if (appliedBassBoost > 0) {
+                    if (appliedBassBoost > 0.5f) {
                         left = bassBoostFilter[0].process(left)
                         right = bassBoostFilter[1].process(right)
                     }
@@ -121,7 +130,7 @@ class OtiumAudioProcessor(
                         right = bandFilters[band][1].process(right)
                     }
 
-                    if (appliedVirtualizer > 0) {
+                    if (appliedVirtualizer > 0.5f) {
                         val widthFactor = 1.0f + (appliedVirtualizer / 1000f) * 1.5f
                         val mid = (left + right) * 0.5f
                         val side = (left - right) * 0.5f * widthFactor
@@ -160,12 +169,17 @@ class OtiumAudioProcessor(
                     writeSample(output, right)
                 }
             } else {
+                // Mono / non-stereo path: applies all mono-compatible DSP stages.
+                // Stereo-only effects (virtualizer, crossfeed) require 2 channels.
                 repeat(inputSamples) {
+                    if (it and 15 == 0) {
+                        stepParameterSmoothing()
+                    }
                     val channel = it % channelCount
                     var sample = readSample(inputBuffer, it)
 
                     sample = preAmp[channel].process(sample)
-                    if (appliedBassBoost > 0) {
+                    if (appliedBassBoost > 0.5f) {
                         sample = bassBoostFilter[channel].process(sample)
                     }
                     val bandFilters = filters
@@ -174,6 +188,14 @@ class OtiumAudioProcessor(
                     }
                     if (clarity.strength > 0) {
                         sample = clarity.process(sample, channel)
+                    }
+                    if (chorus.strength > 0) {
+                        chorus.process(sample, sample)
+                        sample = (chorus.outLeft + chorus.outRight) * 0.5f
+                    }
+                    if (reverb.strength > 0) {
+                        reverb.process(sample, sample)
+                        sample = (reverb.outLeft + reverb.outRight) * 0.5f
                     }
                     sample = limiter.process(sample, channel)
                     writeSample(output, sample)
@@ -212,70 +234,114 @@ class OtiumAudioProcessor(
         }
     }
 
-    /** Copies the live UI state into coefficients, only when something actually changed. */
-    private fun syncFromController() {
+    /**
+     * Copies a single consistent snapshot of UI state into target DSP values.
+     * Actual biquad coefficient updates are smoothed in [stepParameterSmoothing]
+     * unless [immediate] is true (during initial configuration).
+     */
+    private fun syncFromController(immediate: Boolean = false) {
         val state = controller.state.value
-        if (state == lastSyncedState) return
+        if (!immediate && state == lastSyncedState) return
         lastSyncedState = state
 
-        val effPreAmp = state.effectivePreAmpDb
-        if (effPreAmp != appliedPreAmpDb) {
-            appliedPreAmpDb = effPreAmp
-            for (ch in 0 until CHANNELS_MAX) {
-                preAmp[ch].configureGain(effPreAmp)
-            }
-        }
-
-        if (state.bassBoostStrength != appliedBassBoost) {
-            appliedBassBoost = state.bassBoostStrength
-            val boostDb = if (state.isEnabled && state.bassBoostStrength > 0) {
-                (state.bassBoostStrength / 1000f) * 9.0f
-            } else 0f
-            for (channel in 0 until channelCount) {
-                bassBoostFilter[channel].configurePeaking(
-                    sampleRateHz = sampleRateHz,
-                    centreHz = 75f,
-                    gainDb = boostDb,
-                    q = 0.9f
-                )
-            }
-        }
-        appliedVirtualizer = if (state.isEnabled) state.virtualizerStrength else 0
+        val enabled = state.isEnabled
+        targetPreAmpDb = state.effectivePreAmpDb
+        targetBassBoost = if (enabled) state.bassBoostStrength.toFloat() else 0f
+        targetVirtualizer = if (enabled) state.virtualizerStrength.toFloat() else 0f
 
         val levels = state.bands
         for (band in BAND_FREQUENCIES_HZ.indices) {
-            val gain = if (state.isEnabled) levels.getOrNull(band)?.levelDb ?: 0f else 0f
-            if (gain == appliedGains[band]) continue
-            appliedGains[band] = gain
-            for (channel in 0 until channelCount) {
-                filters[band][channel].configurePeaking(
-                    sampleRateHz = sampleRateHz,
-                    centreHz = BAND_FREQUENCIES_HZ[band],
-                    gainDb = gain,
-                    q = 1.4f
-                )
+            targetGains[band] = if (enabled) levels.getOrNull(band)?.levelDb ?: 0f else 0f
+        }
+
+        if (immediate) {
+            appliedPreAmpDb = targetPreAmpDb
+            appliedBassBoost = targetBassBoost
+            appliedVirtualizer = targetVirtualizer
+            for (ch in 0 until CHANNELS_MAX) {
+                preAmp[ch].configureGain(appliedPreAmpDb)
+            }
+            val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            for (ch in 0 until channelCount) {
+                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+            }
+            for (band in BAND_FREQUENCIES_HZ.indices) {
+                appliedGains[band] = targetGains[band]
+                for (ch in 0 until channelCount) {
+                    filters[band][ch].configurePeaking(sampleRateHz, BAND_FREQUENCIES_HZ[band], appliedGains[band], 1.4f)
+                }
             }
         }
 
-        reverb.strength = if (state.isEnabled) state.reverbStrength else 0
+        reverb.strength = if (enabled) state.reverbStrength else 0
         reverb.preset = state.reverbPreset
-        chorus.strength = if (state.isEnabled) state.chorusStrength else 0
-        clarity.strength = if (state.isEnabled) state.clarityStrength else 0
+        chorus.strength = if (enabled) state.chorusStrength else 0
+        clarity.strength = if (enabled) state.clarityStrength else 0
 
         // Limiting is needed when something in the chain adds gain or effects.
         val boosting = state.effectivePreAmpDb > 0.05f ||
             levels.any { it.levelDb > 0.05f } ||
-            (state.isEnabled && state.bassBoostStrength > 0) ||
-            (state.isEnabled && state.virtualizerStrength > 0) ||
+            (enabled && state.bassBoostStrength > 0) ||
+            (enabled && state.virtualizerStrength > 0) ||
             reverb.strength > 0 ||
             chorus.strength > 0 ||
             clarity.strength > 0 ||
-            (state.isEnabled && state.isCrossfeedEnabled)
+            (enabled && state.isCrossfeedEnabled)
 
         val hasCut = state.effectivePreAmpDb < -0.05f || levels.any { it.levelDb < -0.05f }
-        crossfeed.enabled = state.isEnabled && state.isCrossfeedEnabled
-        limiter.enabled = state.isEnabled && boosting
-        bypass = !state.isEnabled || (!boosting && !hasCut)
+        crossfeed.enabled = enabled && state.isCrossfeedEnabled
+        limiter.enabled = enabled && boosting
+        bypass = !enabled || (!boosting && !hasCut)
+    }
+
+    private fun stepParameterSmoothing() {
+        val alpha = (paramSmoothCoeff * 16f).coerceIn(0.02f, 0.5f)
+
+        val preDiff = targetPreAmpDb - appliedPreAmpDb
+        if (abs(preDiff) > 0.005f) {
+            appliedPreAmpDb += preDiff * alpha
+            for (ch in 0 until CHANNELS_MAX) {
+                preAmp[ch].configureGain(appliedPreAmpDb)
+            }
+        } else if (appliedPreAmpDb != targetPreAmpDb) {
+            appliedPreAmpDb = targetPreAmpDb
+            for (ch in 0 until CHANNELS_MAX) {
+                preAmp[ch].configureGain(appliedPreAmpDb)
+            }
+        }
+
+        val bassDiff = targetBassBoost - appliedBassBoost
+        if (abs(bassDiff) > 0.5f) {
+            appliedBassBoost += bassDiff * alpha
+            val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            for (ch in 0 until channelCount) {
+                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+            }
+        } else if (appliedBassBoost != targetBassBoost) {
+            appliedBassBoost = targetBassBoost
+            val boostDb = (appliedBassBoost / 1000f) * 9.0f
+            for (ch in 0 until channelCount) {
+                bassBoostFilter[ch].configurePeaking(sampleRateHz, 75f, boostDb, 0.9f)
+            }
+        }
+
+        val virtDiff = targetVirtualizer - appliedVirtualizer
+        appliedVirtualizer = if (abs(virtDiff) > 0.5f) appliedVirtualizer + virtDiff * alpha else targetVirtualizer
+
+        for (band in BAND_FREQUENCIES_HZ.indices) {
+            val diff = targetGains[band] - appliedGains[band]
+            if (abs(diff) > 0.01f) {
+                appliedGains[band] += diff * alpha
+                for (ch in 0 until channelCount) {
+                    filters[band][ch].configurePeaking(sampleRateHz, BAND_FREQUENCIES_HZ[band], appliedGains[band], 1.4f)
+                }
+            } else if (appliedGains[band] != targetGains[band]) {
+                appliedGains[band] = targetGains[band]
+                for (ch in 0 until channelCount) {
+                    filters[band][ch].configurePeaking(sampleRateHz, BAND_FREQUENCIES_HZ[band], appliedGains[band], 1.4f)
+                }
+            }
+        }
     }
 
     private fun bytesPerSample(): Int =
@@ -300,8 +366,9 @@ class OtiumAudioProcessor(
     private fun softClip(value: Float): Float {
         val a = abs(value)
         if (a <= SOFT_CLIP_KNEE) return value
+        // Fast Float-only C1-continuous soft saturator (zero Double conversion on audio thread)
         val excess = (a - SOFT_CLIP_KNEE) / (1f - SOFT_CLIP_KNEE)
-        val compressed = SOFT_CLIP_KNEE + (1f - SOFT_CLIP_KNEE) * tanh(excess.toDouble()).toFloat()
+        val compressed = SOFT_CLIP_KNEE + (1f - SOFT_CLIP_KNEE) * (excess / (1f + excess))
         return if (value >= 0f) compressed else -compressed
     }
 

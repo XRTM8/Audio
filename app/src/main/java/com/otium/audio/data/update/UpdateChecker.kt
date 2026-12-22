@@ -187,8 +187,16 @@ object UpdateChecker {
             .take(800)
     }
 
+    internal fun isAllowedDownloadHost(url: String): Boolean {
+        if (!url.startsWith("https://")) return false
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+        return host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com")
+    }
+
     private fun fetchExpectedSha256(checksumsUrl: String, assetName: String): String? {
-        if (!checksumsUrl.startsWith("https://")) return null
+        if (!isAllowedDownloadHost(checksumsUrl)) return null
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(checksumsUrl).openConnection() as HttpURLConnection).apply {
